@@ -1,8 +1,8 @@
-# 1337 ZSNES (ZSNES 1.51 Enhanced — DOS & Windows)
+# 1337 ZSNES (ZSNES 1.51 Enhanced for DOS & Windows)
 
-An actively maintained fork of **ZSNES 1.51** focused on keeping **both MS-DOS (`zsnes.exe`) and Windows (`zsnesw.exe`)** as first-class targets while preserving the original x86 assembly core optimizations.
+An actively maintained fork of **ZSNES 1.51** focused on keeping **both MS-DOS (`zsnes.exe`) and Windows (`zsnesw.exe`)** as first-class targets while preserving the original x86 assembly optimizations.
 
-Modern SNES emulators have long dropped MS-DOS support, leaving retro PCs, Windows 9x systems, and pure DOS setups stuck with unpatched 2007 binaries. This project keeps native MS-DOS and Windows builds alive, compilable with modern toolchains, and adapted for both classic CRT hardware and modern widescreen/4K displays.
+Modern SNES emulators have long dropped MS-DOS support, leaving retro PCs, Windows 9x systems, and pure DOS setups stuck with unpatched 2007 binaries. This project keeps native MS-DOS and Windows builds alive, compilable with modern toolchains, and adapted aiming both classic CRT hardware and modern widescreen/4K displays.
 
 ---
 
