@@ -385,8 +385,8 @@ NEWSYM BufferSizeW,    dd 640
 
 ;TIME_CONSTANT = 256 - 1000000 / frequency
 
-NEWSYM BufferSize,  dw 320, 320, 320, 500, 320, 400, 400
-NEWSYM BufferSizes, dw 320, 320, 500, 900, 400, 750, 750
+NEWSYM BufferSize,  dw 320, 320, 512, 1024, 384, 768, 1024
+NEWSYM BufferSizes, dw 320, 400, 800, 1200, 640, 1200, 1280
 NEWSYM SoundSpeeds, db 131, 165, 211, 233, 193, 225, 235 ; 8khz,11khz,22khz,44khz
 NEWSYM SoundSpeedt, db 193, 210, 233                     ; 8khz,11khz,22khz
 %ifdef __MSDOS__

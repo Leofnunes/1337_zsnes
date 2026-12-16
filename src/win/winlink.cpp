@@ -1691,15 +1691,11 @@ int InitDirectDraw()
      ddsd2.ddpfPixelFormat.dwGBitMask    = 0x07E0;
      ddsd2.ddpfPixelFormat.dwBBitMask    = 0x001F;
 
-     HRESULT altRes = DDERR_GENERIC;
-     if (DMode == 1)
-     {
-       ddsd2.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_VIDEOMEMORY;
-       altRes = lpDD->CreateSurface(&ddsd2, &DD_CFB16, NULL);
-     }
+     ddsd2.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_SYSTEMMEMORY;
+     HRESULT altRes = lpDD->CreateSurface(&ddsd2, &DD_CFB16, NULL);
      if (altRes != DD_OK)
      {
-       ddsd2.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_SYSTEMMEMORY;
+       ddsd2.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN;
        altRes = lpDD->CreateSurface(&ddsd2, &DD_CFB16, NULL);
      }
      if (altRes == DD_OK)
@@ -3309,9 +3305,11 @@ void FrameSemaphore()
 {
    if (T60HZEnabled && qpc_freq.QuadPart > 0 && qpc_ticks_pc > 0)
    {
+      static const bool isWin9x = ((GetVersion() & 0x80000000UL) != 0);
       static double sleep_pad_ms = 4.0;
 
       if (t1cc > 0) return;
+      if (isWin9x) return;
 
       EnsureTimerPeriod();
 
