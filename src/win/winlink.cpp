@@ -376,9 +376,9 @@ void DrawScreen()
       {
          if (vsyncon == 1 && curblank != 0x40)
          {
-            if (lpDD->WaitForVerticalBlank(DDWAITVB_BLOCKBEGIN, NULL) != DD_OK)
+            if (lpDD->WaitForVerticalBlank(DDWAITVB_BLOCKBEGIN, NULL) == DDERR_SURFACELOST)
             {
-               DDrawError();
+               DD_Primary->Restore();
             }
          }
          if (DD_Primary->Blt(&rcWindow, srcSurf, &BlitArea, DDBLT_WAIT, NULL) == DDERR_SURFACELOST)
@@ -389,9 +389,9 @@ void DrawScreen()
    {
       if (vsyncon == 1)
       {
-         if (lpDD->WaitForVerticalBlank(DDWAITVB_BLOCKBEGIN, NULL) != DD_OK)
+         if (lpDD->WaitForVerticalBlank(DDWAITVB_BLOCKBEGIN, NULL) == DDERR_SURFACELOST)
          {
-            DDrawError();
+            DD_Primary->Restore();
          }
       }
       if (DD_Primary->Blt(&rcWindow, srcSurf, &BlitArea, DDBLT_WAIT, NULL) == DDERR_SURFACELOST)
@@ -2563,9 +2563,9 @@ void clear_display()
       {
         if (vsyncon == 1)
         {
-          if (lpDD->WaitForVerticalBlank(DDWAITVB_BLOCKBEGIN, NULL) != DD_OK)
+          if (lpDD->WaitForVerticalBlank(DDWAITVB_BLOCKBEGIN, NULL) == DDERR_SURFACELOST)
           {
-            DDrawError();
+            DD_Primary->Restore();
           }
         }
         if (DD_Primary->Blt( NULL, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &ddbltfx ) == DDERR_SURFACELOST)
@@ -3293,6 +3293,8 @@ void FrameSemaphore()
 {
    if (T60HZEnabled && qpc_freq.QuadPart > 0 && qpc_ticks_pc > 0)
    {
+      static double sleep_pad_ms = 3.0;
+
       if (frame_tick_fired)
       {
          frame_tick_fired = false;
@@ -3303,10 +3305,34 @@ void FrameSemaphore()
       LONGLONG remaining_ticks = qpc_ticks_pc - (qpc_end.QuadPart - qpc_start.QuadPart);
       if (remaining_ticks <= 0) return;
 
-      double delay_ms = ((double)remaining_ticks * 1000.0 / (double)qpc_freq.QuadPart) - 2.0;
+      double remaining_ms = (double)remaining_ticks * 1000.0 / (double)qpc_freq.QuadPart;
+      double delay_ms = remaining_ms - sleep_pad_ms;
       if (delay_ms >= 1.0)
       {
-         Sleep((DWORD)delay_ms);
+         DWORD sleep_req = (DWORD)delay_ms;
+         LARGE_INTEGER t_before, t_after;
+         QueryPerformanceCounter(&t_before);
+         Sleep(sleep_req);
+         QueryPerformanceCounter(&t_after);
+
+         double actual_ms = (double)(t_after.QuadPart - t_before.QuadPart) * 1000.0 / (double)qpc_freq.QuadPart;
+         double overshoot = actual_ms - (double)sleep_req;
+         if (overshoot > 1.5)
+         {
+            double needed = overshoot + 2.0;
+            if (needed > 18.0) needed = 18.0;
+            if (needed > sleep_pad_ms) sleep_pad_ms = needed;
+         }
+         else if (sleep_pad_ms > 3.0)
+         {
+            sleep_pad_ms -= 0.01;
+            if (sleep_pad_ms < 3.0) sleep_pad_ms = 3.0;
+         }
+
+         if ((t_after.QuadPart - qpc_start.QuadPart) >= (qpc_ticks_pc * 2))
+         {
+            qpc_start.QuadPart = t_after.QuadPart - qpc_ticks_pc;
+         }
       }
    }
 }

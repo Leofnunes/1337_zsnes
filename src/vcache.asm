@@ -332,8 +332,15 @@ NEWSYM cachevideo
     jb .noskip
 .skipt1ccc
     sub word[t1cc],ax
+    cmp ax,1
+    jne .skipchk_slomo
+    cmp word[t1cc],2
+    jb .noskip2
+    jmp .doskipframe
+.skipchk_slomo
     cmp word[t1cc],ax
     jb .noskip2
+.doskipframe
     mov byte[curblank],40h
     inc byte[fskipped]
     mov cl,[maxskip]
