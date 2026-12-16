@@ -35,6 +35,10 @@ using namespace std;
 
 #include <errno.h>
 #include <zlib.h>
+#include <cstring>
+#ifndef _MSC_VER
+#include <strings.h>
+#endif
 
 #ifdef _MSC_VER //MSVC
 typedef int ssize_t;

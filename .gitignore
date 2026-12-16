@@ -1,0 +1,17 @@
+# Compiled objects and generated files
+*.obj
+*.do
+*.o
+*.res
+src/parsegen
+src/parsegen.exe
+src/objfix
+src/objfix.exe
+src/temppsr.c
+src/cfg.h
+src/input.h
+src/md.h
+src/zsnes.exe
+src/zsnesw.exe
+src/zsnesd.exe
+dist/

@@ -64,7 +64,7 @@ CFLAGSORIG=-march=${CPUOPT} -ffast-math -fomit-frame-pointer -fno-unroll-loops -
 LIBSORIG=-lz -lpng
 DRESOBJ=${WINDIR}/zsnes.obj
 CROSS=no
-STRIP=-Ws -s
+STRIP=-s
 
 
 ifeq (${ENV},dos)
@@ -94,19 +94,21 @@ ifeq (${ENV},msvc)
 endif
 
 ifeq (${ENV},dos-cross)
-  CC = i586-msdosdjgpp-gcc
-  CPPC = i586-msdosdjgpp-g++
+  CC = i586-pc-msdosdjgpp-gcc
+  CPPC = i586-pc-msdosdjgpp-g++
   OS=__MSDOS__
+  PSR=./parsegen
   CROSS=yes
 endif
 
 ifeq (${ENV},win32-cross)
-  CC = i586-mingw32-gcc
-  CPPC = i586-mingw32-g++
-  WINDRES = i586-mingw32-windres
+  CC = i686-w64-mingw32-gcc
+  CPPC = i686-w64-mingw32-g++
+  WINDRES = i686-w64-mingw32-windres
   OS=__WIN32__
+  PSR=./parsegen
   CROSS=yes
-  OBJFIX=objfix
+  OBJFIX=./objfix
 endif
 
 ifeq (${CROSS},no)
@@ -261,12 +263,12 @@ ifneq (${ENV},msvc)
 	${CC} ${COPT} ${CFLAGS} -o $@ -c $<
 
 %${OE}: %.cpp
-	${CPPC} ${COPT} ${CFLAGS} -o $@ -c $<
+	${CPPC} ${COPT} -std=gnu++98 ${CFLAGS} -o $@ -c $<
 
-%${OE}: %.asm
+%${OE}: %.asm ${OBJFIX}
 	${ASM} ${ASMOPT} ${ASMFLAGS} -o $@ $<
 ifeq (${OS},__WIN32__)
-	objfix $@
+	${OBJFIX} $@
 endif
 else
 %.obj : %.c
@@ -280,13 +282,13 @@ else
 endif
 
 %${OE}: %.psr
-	${PSR} -D${OS} -cheader $(patsubst %${OE},%.h,$@) -fname $(patsubst %${OE},%,$@) temppsr.c $<
+	${PSR} -D${OS} -cheader $(patsubst %${OE},%.h,$@) -fname $(patsubst %${OE},%,$@) $@.psr.c $<
 ifneq (${ENV},msvc)
-	${CC} ${CFLAGS} -O1 -o $@ -c temppsr.c
+	${CC} ${CFLAGS} -O1 -o $@ -c $@.psr.c
 else
-	cl ${CFLAGS} /Fo$@ temppsr.c
+	cl ${CFLAGS} /Fo$@ $@.psr.c
 endif
-	${DELETECOMMAND} temppsr.c
+	${DELETECOMMAND} $@.psr.c
 
 ALL: zsnes
 	${DELETECOMMAND} version${OE}

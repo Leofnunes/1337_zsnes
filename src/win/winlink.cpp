@@ -178,8 +178,8 @@ float                   MouseMinY=0;
 float                   MouseMaxY=223;
 float                   MouseX;
 float                   MouseY;
-float                   MouseMoveX;
-float                   MouseMoveY;
+static float            MouseMoveX;
+static float            MouseMoveY;
 BYTE                    MouseButtonPressed;
 
 BYTE                    IsActivated=1;
@@ -1796,7 +1796,7 @@ void ShutdownSemaphore()
    }
 }
 
-extern unsigned int pressed;
+extern unsigned char pressed[];
 extern unsigned char romispal;
 
 void Start60HZ(void)
@@ -2874,7 +2874,7 @@ void WinUpdateDevices()
 
    for (i = 0; i<256; i++)
    keys2[i] = 0;
-   keys = (unsigned char *)&pressed;
+   keys = pressed;
 
    if (KeyboardInput&&InputEn==1)
    {
