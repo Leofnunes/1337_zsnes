@@ -82,18 +82,16 @@ NEWSYM dosinitvideo
     je near .initvesa2800x600x8
     cmp byte[cvidmode],18
     je near .initvesa2800x600x16
-    cmp byte[cvidmode],19
-    je near .initvesa2800x600x16s
-    cmp byte[cvidmode],20
-    je near .initvesa21024x600x16
-    cmp byte[cvidmode],21
-    je near .initvesa21024x768x16
-    cmp byte[cvidmode],22
-    je near .initvesa21280x720x16
-    cmp byte[cvidmode],23
-    je near .initvesa21280x800x16
-    cmp byte[cvidmode],24
-    je near .initvesa21280x1024x16
+    movzx eax,byte[cvidmode]
+    cmp eax,19
+    jb .donevesa
+    cmp eax,36
+    ja .donevesa
+    sub eax,19
+    mov ebx,[ScaledVesaModes+eax*8+4]
+    mov eax,[ScaledVesaModes+eax*8]
+    jmp .initvesa2scaled
+.donevesa
     ret
 
 %include "dos/vga.inc"
@@ -563,32 +561,9 @@ NEWSYM dosinitvideo
     ret
 
 ;*******************************************************
-; InitVESA2 Scaled 16-bit VESA2 Modes (800x600..1280x1024)
+; InitVESA2 Scaled 16-bit VESA2 Modes (19..36)
 ;*******************************************************
 
-.initvesa2800x600x16s
-    mov eax,800
-    mov ebx,600
-    jmp .initvesa2scaled
-.initvesa21024x600x16
-    mov eax,1024
-    mov ebx,600
-    jmp .initvesa2scaled
-.initvesa21024x768x16
-    mov eax,1024
-    mov ebx,768
-    jmp .initvesa2scaled
-.initvesa21280x720x16
-    mov eax,1280
-    mov ebx,720
-    jmp .initvesa2scaled
-.initvesa21280x800x16
-    mov eax,1280
-    mov ebx,800
-    jmp .initvesa2scaled
-.initvesa21280x1024x16
-    mov eax,1280
-    mov ebx,1024
 .initvesa2scaled
     mov byte[res640],1
     mov byte[res480],1
@@ -605,3 +580,25 @@ NEWSYM dosinitvideo
     call DosClearVesa2Scaled16
     popad
     ret
+
+SECTION .data
+ScaledVesaModes:
+    dd 800,600    ; 19
+    dd 1024,600   ; 20
+    dd 1024,768   ; 21
+    dd 1280,720   ; 22
+    dd 1280,800   ; 23
+    dd 1280,1024  ; 24
+    dd 1152,864   ; 25
+    dd 1360,768   ; 26
+    dd 1366,768   ; 27
+    dd 1440,900   ; 28
+    dd 1600,900   ; 29
+    dd 1600,1200  ; 30
+    dd 1680,1050  ; 31
+    dd 1920,1080  ; 32
+    dd 1920,1200  ; 33
+    dd 2560,1080  ; 34
+    dd 2560,1440  ; 35
+    dd 3440,1440  ; 36
+SECTION .text

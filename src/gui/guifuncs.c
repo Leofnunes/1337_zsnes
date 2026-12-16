@@ -392,9 +392,9 @@ void GUIRestoreVars()
   CheckValueBounds(&Palette0, 0, 1, 1, UB);
 #endif
 #ifdef __WIN32__
-  CheckValueBounds(&cvidmode, 0, 82, 2, UB);
-  CheckValueBounds(&PrevWinMode, 0, 82, 2, UB);
-  CheckValueBounds(&PrevFSMode, 0, 82, 6, UB);
+  CheckValueBounds(&cvidmode, 0, 126, 2, UB);
+  CheckValueBounds(&PrevWinMode, 0, 126, 2, UB);
+  CheckValueBounds(&PrevFSMode, 0, 126, 6, UB);
 #endif
 #ifdef __UNIXSDL__
 #ifdef __OPENGL__
@@ -408,7 +408,7 @@ void GUIRestoreVars()
 #endif
 #endif
 #ifdef __MSDOS__
-  CheckValueBounds(&cvidmode, 0, 24, 4, UB);
+  CheckValueBounds(&cvidmode, 0, 36, 4, UB);
 #endif
 #ifndef __MSDOS__
   CheckValueBounds(&CustomResX, 256, 7680, 640, UD);
@@ -1851,9 +1851,9 @@ extern unsigned char GUIOn;
 static unsigned int dos_cached_w = 0, dos_cached_h = 0, dos_cached_srch = 0;
 static unsigned char dos_cached_ratio = 255, dos_cached_mode = 255;
 static unsigned int dos_dst_x = 0, dos_dst_y = 0, dos_dst_w = 0, dos_dst_h = 0;
-static unsigned short dos_x_map[2048];
-static unsigned short dos_y_map[2048];
-static unsigned short dos_row_buf[2048];
+static unsigned short dos_x_map[4096];
+static unsigned short dos_y_map[2160];
+static unsigned short dos_row_buf[4096];
 
 static unsigned int dos_lfb_pitch(void)
 {
@@ -1896,8 +1896,8 @@ void DosBlitVesa2Scaled16(void)
   unsigned int sel, lfb_row;
 
   if (!vidbuffer || !vesa2selec || w == 0 || h == 0) { return; }
-  if (w > 2048) { w = 2048; }
-  if (h > 2048) { h = 2048; }
+  if (w > 4096) { w = 4096; }
+  if (h > 2160) { h = 2160; }
 
   src_h = (GUIOn || resolutn < 224 || resolutn > 240) ? 224 : resolutn;
 

@@ -144,7 +144,7 @@ Palette0 db 0
 
 @
 #ifdef __WIN32__
-@ Video Mode [0..42]
+@ Video Mode [0..126]
 @   0 = 256x224      R WIN     1 = 256x224        R FULL
 @   2 = 512x448      R WIN     3 = 512x448       DR WIN
 @   4 = 640x480      S WIN     5 = 640x480       DS WIN
@@ -164,9 +164,11 @@ Palette0 db 0
 @  32 = 1280x1024   DS FULL   33 = 1600x1200      S WIN
 @  34 = 1600x1200   DS WIN    35 = 1600x1200     DR FULL
 @  36 = 1600x1200   DS FULL   37 = 1600x1200      S FULL
-@  38 = CUSTOM      D  WIN    39 = CUSTOM        DS FULL
-@  40 = CUSTOM         WIN    41 = CUSTOM         S FULL
-@  42 = CUSTOM      DR FULL
+@  38..77  = 1280x720..3840x2160 (S/DS WIN/FULL)
+@  78..121 = 1024x600..5120x2160 Ultrawide (S/DS WIN/FULL)
+@ 122 = CUSTOM      D  WIN   123 = CUSTOM        DS FULL
+@ 124 = CUSTOM         WIN   125 = CUSTOM         S FULL
+@ 126 = CUSTOM      DR FULL
 @ You need to select one of the custom video modes and modify CustomResX/Y to
 @ properly use custom res support.
 @ WARNING: Custom resolutions are only valid if they are supported by your system!
@@ -205,7 +207,7 @@ PrevWinMode db 2
 PrevFSMode db 3
 
 #elifdef __MSDOS__
-@ Video Mode [0..24]
+@ Video Mode [0..36]
 @   0 = 256x224x8B   MODEQ     1 = 256x240x8B MODEQ
 @   2 = 256x256x8B   MODEQ     3 = 320x224x8B MODEX
 @   4 = 320x240x8B   MODEX     5 = 320x256x8B MODEX
@@ -218,7 +220,13 @@ PrevFSMode db 3
 @  18 = 800x600x16B  VESA2    19 = 800x600x16S VESA2
 @  20 = 1024x600x16  VESA2    21 = 1024x768x16 VESA2
 @  22 = 1280x720x16  VESA2    23 = 1280x800x16 VESA2
-@  24 = 1280x1024x16 VESA2
+@  24 = 1280x1024x16 VESA2    25 = 1152x864x16 VESA2
+@  26 = 1360x768x16  VESA2    27 = 1366x768x16 VESA2
+@  28 = 1440x900x16  VESA2    29 = 1600x900x16 VESA2
+@  30 = 1600x1200x16 VESA2    31 = 1680x1050x16 VESA2
+@  32 = 1920x1080x16 VESA2    33 = 1920x1200x16 VESA2
+@  34 = 2560x1080x16 VESA2    35 = 2560x1440x16 VESA2
+@  36 = 3440x1440x16 VESA2
 cvidmode db 4
 #endif
 

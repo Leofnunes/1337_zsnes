@@ -1946,7 +1946,7 @@ void initwinvideo(void)
 
    if (FirstActivate && NTSCFilter) NTSCFilterInit();
 
-   if (cvidmode >= 78 && cvidmode <= 82)
+   if (cvidmode >= 122 && cvidmode <= 126)
    {
      SetHiresOpt();
    }
@@ -1975,7 +1975,41 @@ void initwinvideo(void)
       DSMode=GUIDSMODE[cvidmode];
       NTSCMode=GUINTVID[cvidmode];
 
-      switch (cvidmode)
+      if (cvidmode >= 38 && cvidmode <= 121)
+      {
+         static const WORD WinWidePresets[][2] = {
+            {1280, 720},  // 38..41
+            {1280, 800},  // 42..45
+            {1366, 768},  // 46..49
+            {1440, 900},  // 50..53
+            {1600, 900},  // 54..57
+            {1680, 1050}, // 58..61
+            {1920, 1080}, // 62..65
+            {1920, 1200}, // 66..69
+            {2560, 1440}, // 70..73
+            {3840, 2160}, // 74..77
+            {1024, 600},  // 78..81
+            {1152, 864},  // 82..85
+            {1360, 768},  // 86..89
+            {2048, 1152}, // 90..93
+            {2560, 1080}, // 94..97
+            {2560, 1600}, // 98..101
+            {3440, 1440}, // 102..105
+            {3840, 1600}, // 106..109
+            {3840, 1080}, // 110..113
+            {5120, 1440}, // 114..117
+            {5120, 2160}, // 118..121
+         };
+         unsigned idx = (cvidmode - 38) >> 2;
+         WindowWidth = WinWidePresets[idx][0];
+         WindowHeight = WinWidePresets[idx][1];
+      }
+      else if (cvidmode >= 122 && cvidmode <= 126)
+      {
+         WindowWidth=CustomResX;
+         WindowHeight=CustomResY;
+      }
+      else switch (cvidmode)
       {
       case 0:
          WindowWidth=256;
@@ -2047,84 +2081,6 @@ void initwinvideo(void)
       case 37:
          WindowWidth=1600;
          WindowHeight=1200;
-         break;
-      case 38:
-      case 39:
-      case 40:
-      case 41:
-         WindowWidth=1280;
-         WindowHeight=720;
-         break;
-      case 42:
-      case 43:
-      case 44:
-      case 45:
-         WindowWidth=1280;
-         WindowHeight=800;
-         break;
-      case 46:
-      case 47:
-      case 48:
-      case 49:
-         WindowWidth=1366;
-         WindowHeight=768;
-         break;
-      case 50:
-      case 51:
-      case 52:
-      case 53:
-         WindowWidth=1440;
-         WindowHeight=900;
-         break;
-      case 54:
-      case 55:
-      case 56:
-      case 57:
-         WindowWidth=1600;
-         WindowHeight=900;
-         break;
-      case 58:
-      case 59:
-      case 60:
-      case 61:
-         WindowWidth=1680;
-         WindowHeight=1050;
-         break;
-      case 62:
-      case 63:
-      case 64:
-      case 65:
-         WindowWidth=1920;
-         WindowHeight=1080;
-         break;
-      case 66:
-      case 67:
-      case 68:
-      case 69:
-         WindowWidth=1920;
-         WindowHeight=1200;
-         break;
-      case 70:
-      case 71:
-      case 72:
-      case 73:
-         WindowWidth=2560;
-         WindowHeight=1440;
-         break;
-      case 74:
-      case 75:
-      case 76:
-      case 77:
-         WindowWidth=3840;
-         WindowHeight=2160;
-         break;
-      case 78:
-      case 79:
-      case 80:
-      case 81:
-      case 82:
-         WindowWidth=CustomResX;
-         WindowHeight=CustomResY;
          break;
       default:
          WindowWidth=256;

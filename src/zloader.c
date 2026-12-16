@@ -171,7 +171,7 @@ static void display_help()
   put_line("  -u      Force PAL timing");
   put_line("  -v #    Select video mode :");
 #ifdef __WIN32__
-#define VIDEO_MODE_COUNT 82
+#define VIDEO_MODE_COUNT 126
   put_line("             0 = 256x224      R WIN     1 = 256x224      R FULL");
   put_line("             2 = 512x448      R WIN     3 = 512x448     DR WIN");
   put_line("             4 = 640x480      S WIN     5 = 640x480     DS WIN");
@@ -191,9 +191,11 @@ static void display_help()
   put_line("            32 = 1280x1024   DS FULL   33 = 1600x1200    S WIN");
   put_line("            34 = 1600x1200   DS WIN    35 = 1600x1200   DR FULL");
   put_line("            36 = 1600x1200   DS FULL   37 = 1600x1200    S FULL");
-  put_line("            38 = CUSTOM      D  WIN    39 = CUSTOM      DS FULL");
-  put_line("            40 = CUSTOM         WIN    41 = CUSTOM       S FULL");
-  put_line("            42 = CUSTOM      DR FULL");
+  put_line("            38..77  = 1280x720..3840x2160 (S/DS WIN/FULL)");
+  put_line("            78..121 = 1024x600..5120x2160 Ultrawide (S/DS WIN/FULL)");
+  put_line("           122 = CUSTOM      D  WIN   123 = CUSTOM      DS FULL");
+  put_line("           124 = CUSTOM         WIN   125 = CUSTOM       S FULL");
+  put_line("           126 = CUSTOM      DR FULL");
 #endif
 #ifdef __UNIXSDL__
   put_line("             0 = 256x224      R WIN     1 = 256x224      R FULL");
@@ -215,7 +217,7 @@ static void display_help()
 #endif
 #endif
 #ifdef __MSDOS__
-#define VIDEO_MODE_COUNT 24
+#define VIDEO_MODE_COUNT 36
   put_line("             0 = 256x224x8B   MODEQ     1 = 256x240x8B  MODEQ");
   put_line("             2 = 256x256x8B   MODEQ     3 = 320x224x8B  MODEX");
   put_line("             4 = 320x240x8B   MODEX     5 = 320x256x8B  MODEX");
@@ -225,7 +227,8 @@ static void display_help()
   put_line("            12 = 512x384x16B  VESA2    13 = 640x400x8B  VESA2");
   put_line("            14 = 640x400x16B  VESA2    15 = 640x480x8B  VESA2");
   put_line("            16 = 640x480x16B  VESA2    17 = 800x600x8B  VESA2");
-  put_line("            18 = 800x600x16B  VESA2");
+  put_line("            18 = 800x600x16B  VESA2    19 = 800x600x16S VESA2");
+  put_line("            20..36 = 1024x600..3440x1440 16B Scaled VESA2");
 #endif
   put_line("  -v8     Grayscale mode");
 #ifndef __UNIXSDL__
