@@ -1427,14 +1427,29 @@ void KeepTVRatio();
 bool CheckTVRatioReq();
 }
 
+static void EnableDpiAwareness()
+{
+   static BOOL done = FALSE;
+   if (done) return;
+   done = TRUE;
+   HMODULE hUser32 = GetModuleHandle("user32.dll");
+   if (hUser32)
+   {
+      typedef BOOL (WINAPI *PFN_SetProcessDPIAware)(void);
+      PFN_SetProcessDPIAware pSetDpiAware = (PFN_SetProcessDPIAware)GetProcAddress(hUser32, "SetProcessDPIAware");
+      if (pSetDpiAware) pSetDpiAware();
+   }
+}
+
 static void UpdateWinBlitRect(DWORD HQMode)
 {
-   GetClientRect(hMainWindow, &rcWindow);
-   ClientToScreen(hMainWindow, (LPPOINT)&rcWindow);
-   ClientToScreen(hMainWindow, (LPPOINT)&rcWindow + 1);
-
    if (FullScreen == 1)
    {
+     if (BorderlessFS == 1)
+       SetRect(&rcWindow, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+     else
+       SetRect(&rcWindow, 0, 0, WindowWidth, WindowHeight);
+
      if ((HQMode && !DSMode) || (BorderlessFS && !SMode && !DSMode && !CheckTVRatioReq()))
      {
        int marginx = (rcWindow.right - rcWindow.left - BlitArea.right + BlitArea.left)/2;
@@ -1461,6 +1476,12 @@ static void UpdateWinBlitRect(DWORD HQMode)
          rcWindow.bottom = rcWindow.top + NewHeight;
        }
      }
+   }
+   else
+   {
+     GetClientRect(hMainWindow, &rcWindow);
+     ClientToScreen(hMainWindow, (LPPOINT)&rcWindow);
+     ClientToScreen(hMainWindow, (LPPOINT)&rcWindow + 1);
    }
 
    if (CheckTVRatioReq())
@@ -1520,8 +1541,6 @@ int InitDirectDraw()
      if ((GUIHQ4X[cvidmode] != 0) && (hqFilterlevel == 4)) HQMode=4;
    }
 
-   UpdateWinBlitRect(HQMode);
-
    if (pDirectDrawCreateEx(NULL, (void **)&lpDD, IID_IDirectDraw7, NULL) != DD_OK)
    {
       MessageBox(NULL, "DirectDrawCreateEx failed.", "DirectDraw Error", MB_ICONERROR);
@@ -1573,7 +1592,6 @@ int InitDirectDraw()
          }
          MoveWindow(hMainWindow, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), TRUE);
          CheckAlwaysOnTop();
-         UpdateWinBlitRect(HQMode);
       }
    }
    else
@@ -1585,6 +1603,8 @@ int InitDirectDraw()
       }
       CheckAlwaysOnTop();
    }
+
+   UpdateWinBlitRect(HQMode);
 
    BOOL useExclusive = (FullScreen == 1 && BorderlessFS == 0);
 
@@ -1970,6 +1990,8 @@ void initwinvideo(void)
    RECT rc1;
    DWORD newmode=0;
    DWORD HQMode=0;
+
+   EnableDpiAwareness();
 
    if (FirstActivate && NTSCFilter) NTSCFilterInit();
 
