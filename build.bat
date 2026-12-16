@@ -2,5 +2,6 @@
 setlocal
 set TARGET=%1
 if "%TARGET%"=="" set TARGET=all
-wsl -d Ubuntu bash -c "cd '/mnt/c/Users/Leandro/.gemini/antigravity/scratch/1337_zsnes' && tr -d '\r' < build.sh | bash -s -- %TARGET%"
+for %%I in ("%~dp0.") do set "WIN_DIR=%%~fI"
+wsl -d Ubuntu --cd "%WIN_DIR%" bash -c "tr -d '\r' < build.sh | bash -s -- %TARGET%"
 exit /b %ERRORLEVEL%
