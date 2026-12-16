@@ -195,13 +195,7 @@ DWORD                   SurfaceX=0;
 DWORD                   SurfaceY=0;
 }
 
-HANDLE hLock, hThread;
-DWORD dwThreadId, dwThreadParam, semaphore_run;
-
 extern "C" {
-int SemaphoreMax = 5;
-void InitSemaphore();
-void ShutdownSemaphore();
 void DisplayWIPDisclaimer();
 void InitDebugger();
 
@@ -311,7 +305,20 @@ extern "C" void ImportDirectX()
 #define UPDATE_TICKS_GUI (1000.0/36.0)
 #define UPDATE_TICKS_UDP (1000.0/60.0)
 
-double start, end, freq, update_ticks_pc, start2, end2, update_ticks_pc2;
+LARGE_INTEGER qpc_start, qpc_end, qpc_freq, qpc_start2, qpc_end2;
+LONGLONG qpc_ticks_pc = 0, qpc_ticks_pc2 = 0;
+static bool frame_tick_fired = false;
+
+static inline LONGLONG CalcTicksPerPeriod(double ms)
+{
+   if (qpc_freq.QuadPart <= 0)
+   {
+      QueryPerformanceFrequency(&qpc_freq);
+   }
+   if (qpc_freq.QuadPart <= 0) return 1;
+   LONGLONG ticks = (LONGLONG)((ms * (double)qpc_freq.QuadPart) / 1000.0 + 0.5);
+   return (ticks > 0) ? ticks : 1;
+}
 
 void ReleaseDirectDraw();
 void ReleaseDirectSound();
@@ -1783,71 +1790,28 @@ DWORD WritePos;
 DWORD T60HZEnabled=0;
 DWORD T36HZEnabled=0;
 
-DWORD WINAPI SemaphoreThread( LPVOID lpParam )
-{
-   while(semaphore_run)
-   {
-      if (T60HZEnabled)
-      {
-         ReleaseSemaphore(hLock, 1, NULL);
-         Sleep(1);
-      }
-      else
-         Sleep(20);
-   }
-   return 0;
-}
-
-void InitSemaphore()
-{
-   if (!hLock)
-   {
-      hLock = CreateSemaphore(NULL, 1, SemaphoreMax, NULL);
-
-      semaphore_run = 1;
-
-      hThread = CreateThread(NULL, 0, SemaphoreThread, &dwThreadParam, 0, &dwThreadId);
-   }
-}
-
-void ShutdownSemaphore()
-{
-   if (hLock)
-   {
-      semaphore_run = 0;
-
-      WaitForSingleObject(hThread, INFINITE);
-      CloseHandle(hThread);
-
-      CloseHandle(hLock);
-
-      hLock = NULL;
-   }
-}
-
 extern unsigned char pressed[];
 extern unsigned char romispal;
 
 void Start60HZ(void)
 {
-   update_ticks_pc2 = UPDATE_TICKS_UDP * freq / 1000.0;
+   qpc_ticks_pc2 = CalcTicksPerPeriod(UPDATE_TICKS_UDP);
 
    if (romispal==1)
    {
-      update_ticks_pc = UPDATE_TICKS_GAMEPAL * freq / 1000.0;
+      qpc_ticks_pc = CalcTicksPerPeriod(UPDATE_TICKS_GAMEPAL);
    }
    else
    {
-      update_ticks_pc = UPDATE_TICKS_GAME * freq / 1000.0;
+      qpc_ticks_pc = CalcTicksPerPeriod(UPDATE_TICKS_GAME);
    }
 
-   QueryPerformanceCounter((LARGE_INTEGER*)&start);
-   QueryPerformanceCounter((LARGE_INTEGER*)&start2);
+   QueryPerformanceCounter(&qpc_start);
+   QueryPerformanceCounter(&qpc_start2);
+   frame_tick_fired = false;
 
    T36HZEnabled=0;
    T60HZEnabled=1;
-
-   InitSemaphore();
 
    if (device1 && device2)
    {
@@ -1867,17 +1831,17 @@ void Stop60HZ(void)
       MultiMouseShutdown();
 
    MouseInput->Acquire();
-
-   ShutdownSemaphore();
+   frame_tick_fired = false;
 }
 
 void Start36HZ(void)
 {
-   update_ticks_pc2 = UPDATE_TICKS_UDP * freq / 1000.0;
-   update_ticks_pc = UPDATE_TICKS_GUI * freq / 1000.0;
+   qpc_ticks_pc2 = CalcTicksPerPeriod(UPDATE_TICKS_UDP);
+   qpc_ticks_pc = CalcTicksPerPeriod(UPDATE_TICKS_GUI);
 
-   QueryPerformanceCounter((LARGE_INTEGER*)&start);
-   QueryPerformanceCounter((LARGE_INTEGER*)&start2);
+   QueryPerformanceCounter(&qpc_start);
+   QueryPerformanceCounter(&qpc_start2);
+   frame_tick_fired = false;
 
    T60HZEnabled=0;
    T36HZEnabled=1;
@@ -2189,7 +2153,7 @@ void initwinvideo(void)
          TimerPeriodActive = true;
       }
 
-      if (!QueryPerformanceFrequency((LARGE_INTEGER*)&freq)) return;
+      if (!QueryPerformanceFrequency(&qpc_freq)) return;
 
       if (!RegisterWinClass())
       {
@@ -2277,32 +2241,57 @@ void CheckTimers(void)
    // Lame fix for GUI using 100% CPU
    if (GUIOn || GUIOn2 || EMUPause) Sleep(1);
 
-   QueryPerformanceCounter((LARGE_INTEGER*)&end2);
+   QueryPerformanceCounter(&qpc_end2);
 
-   while ((end2 - start2) >= update_ticks_pc2)
+   if (qpc_ticks_pc2 > 0)
    {
-      start2 += update_ticks_pc2;
+      if ((qpc_end2.QuadPart - qpc_start2.QuadPart) > (qpc_ticks_pc2 * 8))
+      {
+         qpc_start2.QuadPart = qpc_end2.QuadPart - qpc_ticks_pc2;
+      }
+
+      while ((qpc_end2.QuadPart - qpc_start2.QuadPart) >= qpc_ticks_pc2)
+      {
+         qpc_start2.QuadPart += qpc_ticks_pc2;
+      }
    }
 
    if (T60HZEnabled == 1)
    {
-      QueryPerformanceCounter((LARGE_INTEGER*)&end);
+      QueryPerformanceCounter(&qpc_end);
 
-      while ((end - start) >= update_ticks_pc)
+      if (qpc_ticks_pc > 0)
       {
-         Game60hzcall();
-         start += update_ticks_pc;
+         if ((qpc_end.QuadPart - qpc_start.QuadPart) > (qpc_ticks_pc * 8))
+         {
+            qpc_start.QuadPart = qpc_end.QuadPart - qpc_ticks_pc;
+         }
+
+         while ((qpc_end.QuadPart - qpc_start.QuadPart) >= qpc_ticks_pc)
+         {
+            Game60hzcall();
+            qpc_start.QuadPart += qpc_ticks_pc;
+            frame_tick_fired = true;
+         }
       }
    }
 
    if (T36HZEnabled == 1)
    {
-      QueryPerformanceCounter((LARGE_INTEGER*)&end);
+      QueryPerformanceCounter(&qpc_end);
 
-      while ((end - start) >= update_ticks_pc)
+      if (qpc_ticks_pc > 0)
       {
-         GUI36hzcall();
-         start += update_ticks_pc;
+         if ((qpc_end.QuadPart - qpc_start.QuadPart) > (qpc_ticks_pc * 8))
+         {
+            qpc_start.QuadPart = qpc_end.QuadPart - qpc_ticks_pc;
+         }
+
+         while ((qpc_end.QuadPart - qpc_start.QuadPart) >= qpc_ticks_pc)
+         {
+            GUI36hzcall();
+            qpc_start.QuadPart += qpc_ticks_pc;
+         }
       }
    }
 }
@@ -3302,14 +3291,23 @@ void SetMouseY(int Y)
 
 void FrameSemaphore()
 {
-   if (T60HZEnabled)
+   if (T60HZEnabled && qpc_freq.QuadPart > 0 && qpc_ticks_pc > 0)
    {
-      double delay;
-      QueryPerformanceCounter((LARGE_INTEGER*)&end);
+      if (frame_tick_fired)
+      {
+         frame_tick_fired = false;
+         return;
+      }
 
-      delay = ((update_ticks_pc - (end - start)) * 1000.0 / freq) - 3.0;
+      QueryPerformanceCounter(&qpc_end);
+      LONGLONG remaining_ticks = qpc_ticks_pc - (qpc_end.QuadPart - qpc_start.QuadPart);
+      if (remaining_ticks <= 0) return;
 
-      if (delay>0.0) WaitForSingleObject(hLock, (unsigned int)delay);
+      double delay_ms = ((double)remaining_ticks * 1000.0 / (double)qpc_freq.QuadPart) - 2.0;
+      if (delay_ms >= 1.0)
+      {
+         Sleep((DWORD)delay_ms);
+      }
    }
 }
 
