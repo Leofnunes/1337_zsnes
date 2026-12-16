@@ -358,9 +358,11 @@ SECTION .data
 ; Please don't break this again. :)
 VidModeSize dd 0,0,0,0,0,0,0,320*240,320*240*2,320*480,320*480*2,512*384
             dd 512*384*2,640*400,640*400*2,640*480,640*480*2,800*600,800*600*2
+            dd 800*600*2,1024*600*2,1024*768*2,1280*720*2,1280*800*2,1280*1024*2
 VidModeLine dd 0,0,0,0,0,0,0,240,240,480,480,384,384,400,400,480,480,600,600
+            dd 600,600,768,720,800,1024
 NEWSYM VidStartDraw, dd 0
-VidModeComp db 0,0,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1
+VidModeComp db 0,0,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
 CVidStartAd db 0
 ApplyStart db 4
 
@@ -432,6 +434,8 @@ ScreenShow:
     je near copyvesa2800x600x8b
     cmp byte[cvidmode],18
     je near copyvesa2800x600x16b
+    cmp byte[cvidmode],19
+    jae near copyvesa2scaled16b
     cmp byte[curblank],40h
     jne .startcopy
     inc byte[curfps2]
@@ -6267,6 +6271,8 @@ NEWSYM DOSClearScreen
     je near cscopyvesa2800x600x8b
     cmp byte[cvidmode],18
     je near cscopyvesa2800x600x16b
+    cmp byte[cvidmode],19
+    jae near cscopyvesa2scaled16b
     ret
 %endif
 
@@ -6396,6 +6402,26 @@ NEWSYM cscopyvesa2800x600x16b
     dec ecx
     jnz .loopb
     pop es
+    ret
+
+NEWSYM copyvesa2scaled16b
+    cmp byte[vesa2red10],1
+    jne .notbr
+    call ConvertToAFormat
+.notbr
+    cmp byte[curblank],40h
+    jne .startcopy
+    ret
+.startcopy
+    pushad
+    call DosBlitVesa2Scaled16
+    popad
+    ret
+
+NEWSYM cscopyvesa2scaled16b
+    pushad
+    call DosClearVesa2Scaled16
+    popad
     ret
 
 NEWSYM cscopyvesa2640x400x8b

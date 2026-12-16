@@ -215,7 +215,7 @@ static void display_help()
 #endif
 #endif
 #ifdef __MSDOS__
-#define VIDEO_MODE_COUNT 18
+#define VIDEO_MODE_COUNT 24
   put_line("             0 = 256x224x8B   MODEQ     1 = 256x240x8B  MODEQ");
   put_line("             2 = 256x256x8B   MODEQ     3 = 320x224x8B  MODEX");
   put_line("             4 = 320x240x8B   MODEX     5 = 320x256x8B  MODEX");

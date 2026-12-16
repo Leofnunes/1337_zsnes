@@ -2188,7 +2188,6 @@ DisplayGUIVideo:
 .nocheckboxtbb
 %endif
 
-%ifndef __MSDOS__
   xor eax,eax                                     ; Aspect Ratio
   mov al,[cvidmode]
   cmp byte[GUIKEEP43+eax],0
@@ -2205,7 +2204,6 @@ DisplayGUIVideo:
   GUIDisplayButtonHoleTu 5,18,187,byte[Keep4_3Ratio],3,GUIVideoTextB5h,0
   GUIDisplayButtonHoleTu 5,88,187,byte[Keep4_3Ratio],4,GUIVideoTextB5i,0
 .nocheckboxk43
-%endif
 
 %ifdef __MSDOS__
   xor eax,eax                                     ; Small Screen
@@ -2349,7 +2347,6 @@ GUIVideoTextB4b db 'TRIPLE BUFFERING',0  ; -3
 %endif
 
 GUIVideoTextB5 db 'DISPLAY OPTIONS:',0   ; Video.Display
-%ifndef __MSDOS__
 GUIVideoTextB5ar db 'ASPECT RATIO:',0
 GUIVideoTextB5a db 'USE 4:3 RATIO',0
 GUIVideoTextB5e db 'STRETCH',0
@@ -2358,7 +2355,7 @@ GUIVideoTextB5g db '8:7',0
 GUIVideoTextB5h db '16:10',0
 GUIVideoTextB5i db '16:9',0
 NEWSYM ShowKeep43, db 0
-%else
+%ifdef __MSDOS__
 GUIVideoTextB5b db 'SMALL SCREEN',0      ; -c
 GUIVideoTextB5c db 'FULL SCREEN',0       ; -cc
 GUIVideoTextB5d db 'WIDE SCREEN',0       ; -cc

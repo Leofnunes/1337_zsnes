@@ -304,15 +304,22 @@ static void copy_state_data(unsigned char *buffer, void (*copy_func)(unsigned ch
   }
 }
 
+static inline void *zst_opaque_ptr(const void *p)
+{
+  void *res = (void *)p;
+  __asm__("" : "+r"(res));
+  return res;
+}
+
 static void memcpyinc(unsigned char **dest, void *src, size_t len)
 {
-  memcpy(*dest, src, len);
+  memcpy(*dest, zst_opaque_ptr(src), len);
   *dest += len;
 }
 
 static void memcpyrinc(unsigned char **src, void *dest, size_t len)
 {
-  memcpy(dest, *src, len);
+  memcpy(zst_opaque_ptr(dest), *src, len);
   *src += len;
 }
 
@@ -573,7 +580,7 @@ void SaveSA1()
     SA1Stat = (SA1Stat & 0xFFFFFF00) + 1;
   }
 
-  if (SA1RegPCS == IRAM-0x3000)
+  if (SA1RegPCS == (unsigned char *)((unsigned long)zst_opaque_ptr(IRAM) - 0x3000))
   {
     SA1Stat = (SA1Stat & 0xFFFFFF00) + 2;
   }
@@ -598,7 +605,7 @@ void RestoreSA1()
 
   if ((SA1Stat & 0xFF) == 2)
   {
-    SA1RegPCS = IRAM-0x3000;
+    SA1RegPCS = (unsigned char *)((unsigned long)zst_opaque_ptr(IRAM) - 0x3000);
   }
 
   SA1Ptr += (unsigned int)SA1RegPCS;

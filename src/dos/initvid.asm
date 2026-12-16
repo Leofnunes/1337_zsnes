@@ -23,7 +23,7 @@
 
 EXTSYM InitVesa2,cbitmode,cvidmode,dosmakepal,scanlines,selcA000,vesa2_bits
 EXTSYM vesa2_x,vesa2_y,vesa2selec,InitVesa12,videotroub,cscopymodeq,cscopymodex
-EXTSYM res640,res480
+EXTSYM res640,res480,DosClearVesa2Scaled16
 
 
 SECTION .text
@@ -82,6 +82,18 @@ NEWSYM dosinitvideo
     je near .initvesa2800x600x8
     cmp byte[cvidmode],18
     je near .initvesa2800x600x16
+    cmp byte[cvidmode],19
+    je near .initvesa2800x600x16s
+    cmp byte[cvidmode],20
+    je near .initvesa21024x600x16
+    cmp byte[cvidmode],21
+    je near .initvesa21024x768x16
+    cmp byte[cvidmode],22
+    je near .initvesa21280x720x16
+    cmp byte[cvidmode],23
+    je near .initvesa21280x800x16
+    cmp byte[cvidmode],24
+    je near .initvesa21280x1024x16
     ret
 
 %include "dos/vga.inc"
@@ -548,4 +560,48 @@ NEWSYM dosinitvideo
 
     mov ecx,6144
     pop es
+    ret
+
+;*******************************************************
+; InitVESA2 Scaled 16-bit VESA2 Modes (800x600..1280x1024)
+;*******************************************************
+
+.initvesa2800x600x16s
+    mov eax,800
+    mov ebx,600
+    jmp .initvesa2scaled
+.initvesa21024x600x16
+    mov eax,1024
+    mov ebx,600
+    jmp .initvesa2scaled
+.initvesa21024x768x16
+    mov eax,1024
+    mov ebx,768
+    jmp .initvesa2scaled
+.initvesa21280x720x16
+    mov eax,1280
+    mov ebx,720
+    jmp .initvesa2scaled
+.initvesa21280x800x16
+    mov eax,1280
+    mov ebx,800
+    jmp .initvesa2scaled
+.initvesa21280x1024x16
+    mov eax,1280
+    mov ebx,1024
+.initvesa2scaled
+    mov byte[res640],1
+    mov byte[res480],1
+    mov byte[cbitmode],1
+    mov [vesa2_x],eax
+    mov [vesa2_y],ebx
+    mov byte[vesa2_bits],16
+    call InitVesa2
+    cmp byte[videotroub],1
+    jne .notroublescaled
+    ret
+.notroublescaled
+    pushad
+    call DosClearVesa2Scaled16
+    popad
     ret

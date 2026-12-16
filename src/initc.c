@@ -2620,7 +2620,12 @@ void powercycle(bool sramload, bool romload)
     }
 
     sramsavedis = 0;
-    memcpy(&sndrot, regsbackup, 3019);
+    {
+      void *dst = &sndrot;
+      const void *src = regsbackup;
+      __asm__("" : "+r"(dst), "+r"(src));
+      memcpy(dst, src, 3019);
+    }
 
     if (yesoutofmemory) { asm_call(outofmemfix); }
     asm_call(GUIDoReset);

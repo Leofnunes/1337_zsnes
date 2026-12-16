@@ -205,7 +205,7 @@ PrevWinMode db 2
 PrevFSMode db 3
 
 #elifdef __MSDOS__
-@ Video Mode [0..18]
+@ Video Mode [0..24]
 @   0 = 256x224x8B   MODEQ     1 = 256x240x8B MODEQ
 @   2 = 256x256x8B   MODEQ     3 = 320x224x8B MODEX
 @   4 = 320x240x8B   MODEX     5 = 320x256x8B MODEX
@@ -215,7 +215,10 @@ PrevFSMode db 3
 @  12 = 512x384x16B  VESA2    13 = 640x400x8B VESA2
 @  14 = 640x400x16B  VESA2    15 = 640x480x8B VESA2
 @  16 = 640x480x16B  VESA2    17 = 800x600x8B VESA2
-@  18 = 800x600x16B  VESA2
+@  18 = 800x600x16B  VESA2    19 = 800x600x16S VESA2
+@  20 = 1024x600x16  VESA2    21 = 1024x768x16 VESA2
+@  22 = 1280x720x16  VESA2    23 = 1280x800x16 VESA2
+@  24 = 1280x1024x16 VESA2
 cvidmode db 4
 #endif
 
@@ -369,20 +372,19 @@ KitchenSync db 0
 KitchenSyncPAL db 0
 %endif
 
-%ifndef __MSDOS__
 @
-@ Keep 4:3 Ratio (0 = No, 1 = YES)
-@ This is particularly handy for those that use laptops/LCDs+non 4:3 resolutions.
+@ Keep 4:3 Ratio / Aspect Ratio Mode (0 = Stretch, 1 = 4:3, 2 = 8:7, 3 = 16:10, 4 = 16:9)
 %ifdef __WIN32__
 @ This can be used for any S/DS mode and any Custom Windowed mode.
 %elifdef __UNIXSDL__
 @ This can be used for Variable ODS Windowed and Custom Res OD Fullscreen.
+%elifdef __MSDOS__
+@ This can be used for scaled 16-bit VESA2 modes [19..24].
 %endif
 @ It is not recommended to enable this while under 298x224.
-@ Aspect Ratio Mode (0 = Stretch, 1 = 4:3, 2 = 8:7, 3 = 16:10, 4 = 16:9)
 Keep4_3Ratio db 1
 
-%else
+%ifdef __MSDOS__
 @
 @ Small Screen, Stretch Screen (0 = NO, 1 = Yes)
 @ Enabling small screen will render in 256x224 res (probably not a good idea).

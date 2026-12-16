@@ -1390,7 +1390,6 @@ GUIVideoKeys:
 %endif
 .notriplebuffer
 %endif
-%ifndef __MSDOS__
   cmp dh,'R'
   jne .nokeep4_3
   xor ebx,ebx
@@ -1403,11 +1402,14 @@ GUIVideoKeys:
   mov byte[Keep4_3Ratio],0
 .ratio_ok
   pushad
+%ifdef __MSDOS__
+  call DOSClearScreen
+%else
   call initwinvideo
+%endif
   call Clear2xSaIBuffer
   popad
 .nokeep4_3
-%endif
 %ifdef __MSDOS__
   cmp dh,'M'
   jne .nosmallscreen

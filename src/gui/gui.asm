@@ -137,10 +137,12 @@ EXTSYM GUIEAVID,GUIFSVID,GUIWSVID,GUISSVID,GUITBVID,GUISLVID,GUIHSVID,GUI2xVID
 EXTSYM JoyMinX209,JoyMaxX209,JoyMinY209,JoyMaxY209,DOSClearScreen,dosmakepal
 %endif
 
+EXTSYM Keep4_3Ratio,GUIKEEP43,Keep43Check
+
 %ifndef __MSDOS__
 EXTSYM ZsnesPage,DocsPage,GUICustomX,GUICustomY,GetCustomXY,SetCustomXY,initwinvideo
-EXTSYM Keep4_3Ratio,PrevFSMode,PrevWinMode,NTSCFilterInit,hqFilterlevel
-EXTSYM GUIWFVID,GUIDSIZE,GUIHQ3X,GUIHQ4X,GUIKEEP43,Keep43Check,changeRes
+EXTSYM PrevFSMode,PrevWinMode,NTSCFilterInit,hqFilterlevel
+EXTSYM GUIWFVID,GUIDSIZE,GUIHQ3X,GUIHQ4X,changeRes
 %endif
 
 %ifndef __WIN32__

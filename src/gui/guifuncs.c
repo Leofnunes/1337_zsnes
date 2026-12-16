@@ -408,7 +408,7 @@ void GUIRestoreVars()
 #endif
 #endif
 #ifdef __MSDOS__
-  CheckValueBounds(&cvidmode, 0, 18, 4, UB);
+  CheckValueBounds(&cvidmode, 0, 24, 4, UB);
 #endif
 #ifndef __MSDOS__
   CheckValueBounds(&CustomResX, 256, 7680, 640, UD);
@@ -456,9 +456,8 @@ void GUIRestoreVars()
   CheckValueBounds(&KitchenSync, 0, 1, 0, UB);
   CheckValueBounds(&KitchenSyncPAL, 0, 1, 0, UB);
 #endif
-#ifndef __MSDOS__
   CheckValueBounds(&Keep4_3Ratio, 0, 4, 1, UB);
-#else
+#ifdef __MSDOS__
   CheckValueBounds(&smallscreenon, 0, 1, 0, UD);
   CheckValueBounds(&ScreenScale, 0, 1, 0, UB);
 #endif
@@ -1817,14 +1816,14 @@ void SetCustomXY()
   }
 }
 
+#endif
+
 extern char ShowKeep43;
 
 void Keep43Check()
 {
   ShowKeep43 = 1;
 }
-
-#endif
 
 extern unsigned int MovieForcedLength;
 char GUIMovieForcedText[11];
@@ -1843,3 +1842,171 @@ void SetMovieForcedLength()
 {
   MovieForcedLength = atoi(GUIMovieForcedText);
 }
+
+#ifdef __MSDOS__
+extern unsigned int vesa2_x, vesa2_y, vesa2selec, VidStartDraw;
+extern unsigned short bytesperscanline, resolutn;
+extern unsigned char GUIOn;
+
+static unsigned int dos_cached_w = 0, dos_cached_h = 0, dos_cached_srch = 0;
+static unsigned char dos_cached_ratio = 255, dos_cached_mode = 255;
+static unsigned int dos_dst_x = 0, dos_dst_y = 0, dos_dst_w = 0, dos_dst_h = 0;
+static unsigned short dos_x_map[2048];
+static unsigned short dos_y_map[2048];
+static unsigned short dos_row_buf[2048];
+
+static unsigned int dos_lfb_pitch(void)
+{
+  unsigned int min_pitch = vesa2_x * 2;
+  return (bytesperscanline >= min_pitch) ? bytesperscanline : min_pitch;
+}
+
+void DosClearVesa2Scaled16(void)
+{
+  unsigned int pitch, total_dwords, sel;
+  unsigned int dst_off = 0;
+
+  if (!vesa2selec || vesa2_x == 0 || vesa2_y == 0) { return; }
+
+  pitch = dos_lfb_pitch();
+  total_dwords = (pitch * vesa2_y) >> 2;
+  if (Triplebufen) { total_dwords *= 3; }
+  if (total_dwords == 0) { return; }
+
+  sel = vesa2selec & 0xFFFF;
+  __asm__ __volatile__ (
+    "push %%es\n\t"
+    "movw %w2, %%es\n\t"
+    "cld\n\t"
+    "xorl %%eax, %%eax\n\t"
+    "rep stosl\n\t"
+    "pop %%es"
+    : "+D"(dst_off), "+c"(total_dwords)
+    : "r"(sel)
+    : "eax", "cc", "memory"
+  );
+  dos_cached_w = 0;
+}
+
+void DosBlitVesa2Scaled16(void)
+{
+  unsigned int w = vesa2_x, h = vesa2_y;
+  unsigned int src_h, pitch, dy, prev_sy;
+  const unsigned short *src_base;
+  unsigned int sel, lfb_row;
+
+  if (!vidbuffer || !vesa2selec || w == 0 || h == 0) { return; }
+  if (w > 2048) { w = 2048; }
+  if (h > 2048) { h = 2048; }
+
+  src_h = (GUIOn || resolutn < 224 || resolutn > 240) ? 224 : resolutn;
+
+  if (dos_cached_w != w || dos_cached_h != h || dos_cached_srch != src_h ||
+      dos_cached_ratio != Keep4_3Ratio || dos_cached_mode != cvidmode)
+  {
+    unsigned int num = 0, den = 1, dw = w, dh = h, dx, sy;
+
+    if (dos_cached_w != 0)
+    {
+      DosClearVesa2Scaled16();
+    }
+
+    switch (Keep4_3Ratio)
+    {
+      case 1: num = 4;  den = 3;  break;
+      case 2: num = 8;  den = 7;  break;
+      case 3: num = 16; den = 10; break;
+      case 4: num = 16; den = 9;  break;
+      default: break;
+    }
+
+    if (num != 0)
+    {
+      if (w * den >= h * num)
+      {
+        dh = h;
+        dw = (h * num) / den;
+      }
+      else
+      {
+        dw = w;
+        dh = (w * den) / num;
+      }
+    }
+
+    dw = (dw + 2) & ~3U;
+    if (dw < 4) { dw = 4; }
+    if (dw > w) { dw = w & ~3U; }
+    if (dh < 1) { dh = 1; }
+    if (dh > h) { dh = h; }
+
+    dos_dst_w = dw;
+    dos_dst_h = dh;
+    dos_dst_x = ((w - dw) >> 1) & ~1U;
+    dos_dst_y = (h - dh) >> 1;
+
+    for (dx = 0; dx < dw; ++dx)
+    {
+      dos_x_map[dx] = (unsigned short)((dx * 256U) / dw);
+    }
+    for (dy = 0; dy < dh; ++dy)
+    {
+      sy = (dy * src_h) / dh;
+      if (sy >= src_h) { sy = src_h - 1; }
+      dos_y_map[dy] = (unsigned short)sy;
+    }
+
+    dos_cached_w = w;
+    dos_cached_h = h;
+    dos_cached_srch = src_h;
+    dos_cached_ratio = Keep4_3Ratio;
+    dos_cached_mode = cvidmode;
+  }
+
+  pitch = dos_lfb_pitch();
+  src_base = ((const unsigned short *)vidbuffer) + 288 + 16;
+  sel = vesa2selec & 0xFFFF;
+  lfb_row = VidStartDraw + dos_dst_y * pitch + (dos_dst_x << 1);
+  prev_sy = 0xFFFFFFFFU;
+
+  for (dy = 0; dy < dos_dst_h; ++dy)
+  {
+    unsigned int sy = dos_y_map[dy];
+    if (sy != prev_sy)
+    {
+      const unsigned short *srow = src_base + sy * 288U;
+      const unsigned short *xm = dos_x_map;
+      unsigned short *rb = dos_row_buf;
+      unsigned int n = dos_dst_w;
+      while (n >= 4)
+      {
+        rb[0] = srow[xm[0]];
+        rb[1] = srow[xm[1]];
+        rb[2] = srow[xm[2]];
+        rb[3] = srow[xm[3]];
+        rb += 4;
+        xm += 4;
+        n -= 4;
+      }
+      prev_sy = sy;
+    }
+
+    {
+      const unsigned int *src32 = (const unsigned int *)dos_row_buf;
+      unsigned int dst32 = lfb_row;
+      unsigned int count32 = dos_dst_w >> 1;
+      __asm__ __volatile__ (
+        "push %%es\n\t"
+        "movw %w3, %%es\n\t"
+        "cld\n\t"
+        "rep movsl\n\t"
+        "pop %%es"
+        : "+S"(src32), "+D"(dst32), "+c"(count32)
+        : "r"(sel)
+        : "cc", "memory"
+      );
+    }
+    lfb_row += pitch;
+  }
+}
+#endif

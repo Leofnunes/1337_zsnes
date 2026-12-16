@@ -46,6 +46,7 @@ EXTSYM MouseMoveX,MouseMoveY,MouseButtons,MultiMouseProcess,mouse
 %else
 EXTSYM SB_blank,vsyncon,Triplebufen,granadd,Palette0,smallscreenon,ScreenScale,vesa2selec
 EXTSYM displayfpspal,superscopepal,saveselectpal
+EXTSYM DosBlitVesa2Scaled16,DosClearVesa2Scaled16
 %endif
 
 %ifdef __UNIXSDL__

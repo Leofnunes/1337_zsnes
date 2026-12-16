@@ -2477,18 +2477,24 @@ DisplayGUIVideoClick:
   GUIClickCButtonf 18,145,byte[vsyncon],initDirectDraw
 %endif
 
-%ifndef __MSDOS__
   xor ebx,ebx                             ; Aspect Ratio
   mov bl,[cvidmode]
   cmp byte[GUIKEEP43+ebx],0
   je near .nocheckboxk43
+%ifdef __MSDOS__
+  GUIPButtonHoleK 18,176,byte[Keep4_3Ratio],0,DOSClearScreen
+  GUIPButtonHoleK 88,176,byte[Keep4_3Ratio],1,DOSClearScreen
+  GUIPButtonHoleK 138,176,byte[Keep4_3Ratio],2,DOSClearScreen
+  GUIPButtonHoleK 18,187,byte[Keep4_3Ratio],3,DOSClearScreen
+  GUIPButtonHoleK 88,187,byte[Keep4_3Ratio],4,DOSClearScreen
+%else
   GUIPButtonHoleK 18,176,byte[Keep4_3Ratio],0,initwinvideo
   GUIPButtonHoleK 88,176,byte[Keep4_3Ratio],1,initwinvideo
   GUIPButtonHoleK 138,176,byte[Keep4_3Ratio],2,initwinvideo
   GUIPButtonHoleK 18,187,byte[Keep4_3Ratio],3,initwinvideo
   GUIPButtonHoleK 88,187,byte[Keep4_3Ratio],4,initwinvideo
-.nocheckboxk43
 %endif
+.nocheckboxk43
 
 %ifdef __MSDOS__
   xor ebx,ebx                             ; Small Screen
