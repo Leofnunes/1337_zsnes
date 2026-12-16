@@ -3418,6 +3418,7 @@ DSPInterpolate_8:
     movd eax, mm0
     movsx eax, ax
 .end
+    emms
     pop edi
     ret
 

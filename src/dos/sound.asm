@@ -23,7 +23,7 @@ EXTSYM ProcessSoundBuffer,DosExit,getenv,PrintStr,printhex,WaitForKey
 EXTSYM SBHDMA,soundon,csounddisable,DisplayS,SPCRAM,DSPMem
 EXTSYM StereoSound,SoundQuality,SoundSpeeds,SBToSPCSpeeds2
 EXTSYM SoundSpeedt,DSPBuffer,BufferSize,BufferSizes,BufferSizeB
-EXTSYM BufferSizeW,dssel,PrintChar
+EXTSYM BufferSizeW,dssel,PrintChar,MMXSupport
 
 SECTION .text
 
@@ -417,6 +417,9 @@ NEWSYM stopsbsound
     iretd
 
 section .bss
+section .bss
+sb_fpustate resb 108
+sb_in_proc  resb 1
 NEWSYM sbhandexec, resd 1
 section .text
 
@@ -489,7 +492,25 @@ NEWSYM SBHandler16
 
 Startprocsbdata:
     push ebp
+    cli
+    cmp byte[sb_in_proc],0
+    jne .skip_reenter
+    mov byte[sb_in_proc],1
+    sti
+    cmp byte[MMXSupport],1
+    jne .nommx_save
+    fnsave [sb_fpustate]
+.nommx_save
     call ProcessSoundBuffer
+    cmp byte[MMXSupport],1
+    jne .nommx_rest
+    frstor [sb_fpustate]
+.nommx_rest
+    mov byte[sb_in_proc],0
+    jmp .done_sbproc
+.skip_reenter
+    sti
+.done_sbproc
     pop ebp
     pop es
     pop esi
@@ -1055,11 +1076,13 @@ GetCDMAPos:
     xor ebx,ebx
     mov bl,[SBDMA]
     cmp byte[SBHDMA],4
-    jb .nohdma
+    jb .lowdma
     mov bl,[SBHDMA]
-    mov dx,0Ch
-.nohdma
     mov dx,0D8h
+    jmp .clearff
+.lowdma
+    mov dx,0Ch
+.clearff
     xor al,al
     out dx,al
     nop

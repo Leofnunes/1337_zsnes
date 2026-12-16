@@ -100,7 +100,9 @@ DWORD WindowHeight = 224;
 DWORD FullScreen=0;
 DWORD Moving=0;
 DWORD SoundBufferSize=1024*18;
+DWORD SoundBytesPerSec=32000*4;
 DWORD FirstSound=1;
+bool TimerPeriodActive=false;
 
 int SoundEnabled=1;
 int UsePrimaryBuffer=0;
@@ -476,6 +478,11 @@ extern "C" void CheckScreenSaver()
 extern "C" void MinimizeWindow()
 {
    ShowWindow(hMainWindow, SW_MINIMIZE);
+   if (TimerPeriodActive)
+   {
+      timeEndPeriod(1);
+      TimerPeriodActive = false;
+   }
    IsActivated = 0;
 }
 
@@ -533,6 +540,11 @@ void ExitFunction()
 
    if (debugWindow) FreeConsole();
 
+   if (TimerPeriodActive)
+   {
+      timeEndPeriod(1);
+      TimerPeriodActive = false;
+   }
    IsActivated = 0;
    CheckScreenSaver();
    ReleaseDirectInput();
@@ -666,7 +678,12 @@ LRESULT CALLBACK Main_Proc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
          }
          if (LOWORD(wParam) == WA_INACTIVE)
          {
-            IsActivated = 0;
+            if (TimerPeriodActive)
+   {
+      timeEndPeriod(1);
+      TimerPeriodActive = false;
+   }
+   IsActivated = 0;
             if (PauseFocusChange) EMUPause = 1;
             InputDeAcquire();
             if (GUIOn || GUIOn2 || EMUPause) SetPriorityClass(GetCurrentProcess(), IDLE_PRIORITY_CLASS);
@@ -681,7 +698,12 @@ LRESULT CALLBACK Main_Proc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
          break;
       case WM_KILLFOCUS:
          InputDeAcquire();
-         IsActivated = 0;
+         if (TimerPeriodActive)
+   {
+      timeEndPeriod(1);
+      TimerPeriodActive = false;
+   }
+   IsActivated = 0;
          if (GUIOn || GUIOn2 || EMUPause) SetPriorityClass(GetCurrentProcess(), IDLE_PRIORITY_CLASS);
          CheckScreenSaver();
          break;
@@ -729,17 +751,137 @@ int RegisterWinClass(void)
 BYTE PrevStereoSound;
 DWORD PrevSoundQuality;
 
-BOOL InitSound()
+static void ClearDirectSoundBuffer(LPDIRECTSOUNDBUFFER buf, DWORD bytes)
+{
+   LPVOID p1 = NULL, p2 = NULL;
+   DWORD b1 = 0, b2 = 0;
+   if (!buf || bytes == 0) return;
+
+   HRESULT hr = buf->Lock(0, bytes, &p1, &b1, &p2, &b2, 0);
+   if (hr == DSERR_BUFFERLOST)
+   {
+      buf->Restore();
+      hr = buf->Lock(0, bytes, &p1, &b1, &p2, &b2, 0);
+   }
+   if (DS_OK == hr)
+   {
+      if (p1 && b1) ZeroMemory(p1, b1);
+      if (p2 && b2) ZeroMemory(p2, b2);
+      buf->Unlock(p1, b1, p2, b2);
+   }
+}
+
+static BOOL SetupSoundFormatAndStart()
 {
    WAVEFORMATEX wfx;
    DSBCAPS dsbcaps;
 
+   PrevSoundQuality=SoundQuality;
+   PrevStereoSound=StereoSound;
+
+   wfx.wFormatTag = WAVE_FORMAT_PCM;
+
+   switch (SoundQuality)
+   {
+      case 0:
+         wfx.nSamplesPerSec = 8000;
+         SoundBufferSize=1024*2;
+         break;
+      case 1:
+         wfx.nSamplesPerSec = 11025;
+         SoundBufferSize=1024*2;
+         break;
+      case 2:
+         wfx.nSamplesPerSec = 22050;
+         SoundBufferSize=1024*4;
+         break;
+      case 3:
+         wfx.nSamplesPerSec = 44100;
+         SoundBufferSize=1024*8;
+         break;
+      case 4:
+         wfx.nSamplesPerSec = 16000;
+         SoundBufferSize=1024*4;
+         break;
+      case 5:
+         wfx.nSamplesPerSec = 32000;
+         SoundBufferSize=1024*8;
+         break;
+      case 6:
+         wfx.nSamplesPerSec = 48000;
+         SoundBufferSize=1024*8;
+         break;
+      default:
+         wfx.nSamplesPerSec = 11025;
+         SoundBufferSize=1024*2;
+   }
+
+   if (StereoSound==1)
+   {
+      wfx.nChannels = 2;
+      wfx.nBlockAlign = 4;
+      SoundBufferSize*=2;
+   }
+   else
+   {
+      wfx.nChannels = 1;
+      wfx.nBlockAlign = 2;
+   }
+
+   wfx.wBitsPerSample = 16;
+   wfx.nAvgBytesPerSec = wfx.nSamplesPerSec * wfx.nBlockAlign;
+   wfx.cbSize=0;
+   SoundBytesPerSec = wfx.nAvgBytesPerSec;
+
+   memset(&dsbd, 0, sizeof(DSBUFFERDESC));
+   dsbd.dwSize = sizeof(DSBUFFERDESC);
+   dsbd.dwFlags = DSBCAPS_GETCURRENTPOSITION2 | DSBCAPS_STICKYFOCUS;
+   if(UsePrimaryBuffer) dsbd.dwFlags |= DSBCAPS_PRIMARYBUFFER;
+   dsbd.dwBufferBytes = UsePrimaryBuffer ? 0 : SoundBufferSize;
+   dsbd.lpwfxFormat = UsePrimaryBuffer ? NULL : &wfx;
+
+   if (DS_OK == lpDirectSound->CreateSoundBuffer(&dsbd, &lpPrimaryBuffer, NULL))
+   {
+      if(!UsePrimaryBuffer)
+      {
+         if (DS_OK == lpPrimaryBuffer->QueryInterface(IID_IDirectSoundBuffer8, (LPVOID *) &lpSoundBuffer))
+         {
+            ClearDirectSoundBuffer((LPDIRECTSOUNDBUFFER)lpSoundBuffer, SoundBufferSize);
+            LastUsedPos = 0;
+            if (DS_OK != lpSoundBuffer->Play(0,0,DSBPLAY_LOOPING))
+            {
+               return FALSE;
+            }
+         }
+         else return FALSE;
+      }
+      else
+      {
+         lpPrimaryBuffer->SetFormat(&wfx);
+         dsbcaps.dwSize=sizeof(DSBCAPS);
+         lpPrimaryBuffer->GetCaps(&dsbcaps);
+         SoundBufferSize=dsbcaps.dwBufferBytes;
+         ClearDirectSoundBuffer(lpPrimaryBuffer, SoundBufferSize);
+         LastUsedPos = 0;
+
+         if (DS_OK != lpPrimaryBuffer->Play(0,0,DSBPLAY_LOOPING))
+         {
+            return FALSE;
+         }
+      }
+
+      SoundEnabled=1;
+      FirstSound=0;
+      return TRUE;
+   }
+   return FALSE;
+}
+
+BOOL InitSound()
+{
    SoundEnabled = 0;
 
    if (soundon == 0) return FALSE;
-
-   PrevSoundQuality=SoundQuality;
-   PrevStereoSound=StereoSound;
 
    if (DS_OK == pDirectSoundCreate8(NULL, &lpDirectSound,NULL))
    {
@@ -769,107 +911,11 @@ BOOL InitSound()
       return FALSE;
    }
 
-   wfx.wFormatTag = WAVE_FORMAT_PCM;
-
-   switch (SoundQuality)
-   {
-      case 0:
-         wfx.nSamplesPerSec = 8000;
-         SoundBufferSize=1024*2;
-         break;
-      case 1:
-         wfx.nSamplesPerSec = 11025;
-         SoundBufferSize=1024*2;
-         break;
-      case 2:
-         wfx.nSamplesPerSec = 22050;
-         SoundBufferSize=1024*4;
-         break;
-      case 3:
-         wfx.nSamplesPerSec = 44100;
-         SoundBufferSize=1024*8;
-         break;
-      case 4:
-         wfx.nSamplesPerSec = 16000;
-         SoundBufferSize=1024*4;
-         break;
-      case 5:
-         wfx.nSamplesPerSec = 32000;
-         SoundBufferSize=1024*8;
-         break;
-      case 6:
-         wfx.nSamplesPerSec = 48000;
-         SoundBufferSize=1024*8;
-         break;
-      default:
-         wfx.nSamplesPerSec = 11025;
-         SoundBufferSize=1024*2;
-   }
-
-   if (StereoSound==1)
-   {
-      wfx.nChannels = 2;
-      wfx.nBlockAlign = 4;
-      SoundBufferSize*=2;
-   }
-   else
-   {
-      wfx.nChannels = 1;
-      wfx.nBlockAlign = 2;
-   }
-
-   wfx.wBitsPerSample = 16;
-   wfx.nAvgBytesPerSec = wfx.nSamplesPerSec * wfx.nBlockAlign;
-   wfx.cbSize=0;
-
-   memset(&dsbd, 0, sizeof(DSBUFFERDESC));
-   dsbd.dwSize = sizeof(DSBUFFERDESC);
-   dsbd.dwFlags = DSBCAPS_GETCURRENTPOSITION2 | DSBCAPS_STICKYFOCUS;
-   if(UsePrimaryBuffer) dsbd.dwFlags |= DSBCAPS_PRIMARYBUFFER;
-   dsbd.dwBufferBytes = UsePrimaryBuffer ? 0 : SoundBufferSize;
-   dsbd.lpwfxFormat = UsePrimaryBuffer ? NULL : &wfx;
-
-   if (DS_OK == lpDirectSound->CreateSoundBuffer(&dsbd, &lpPrimaryBuffer, NULL))
-   {
-      if(!UsePrimaryBuffer)
-      {
-         if (DS_OK == lpPrimaryBuffer->QueryInterface(IID_IDirectSoundBuffer8, (LPVOID *) &lpSoundBuffer))
-         {
-            if (DS_OK != lpSoundBuffer->Play(0,0,DSBPLAY_LOOPING))
-            {
-               return FALSE;
-            }
-         }
-         else return FALSE;
-      }
-      else
-      {
-         lpPrimaryBuffer->SetFormat(&wfx);
-         dsbcaps.dwSize=sizeof(DSBCAPS);
-         lpPrimaryBuffer->GetCaps(&dsbcaps);
-         SoundBufferSize=dsbcaps.dwBufferBytes;
-
-         if (DS_OK != lpPrimaryBuffer->Play(0,0,DSBPLAY_LOOPING))
-         {
-            return FALSE;
-         }
-      }
-
-      SoundEnabled=1;
-      FirstSound=0;
-      return TRUE;
-   }
-   else
-   {
-      return FALSE;
-   }
+   return SetupSoundFormatAndStart();
 }
 
 BOOL ReInitSound()
 {
-   WAVEFORMATEX wfx;
-   DSBCAPS dsbcaps;
-
    if (lpSoundBuffer)
    {
       lpSoundBuffer->Stop();
@@ -884,114 +930,19 @@ BOOL ReInitSound()
       lpPrimaryBuffer = NULL;
    }
 
+   LastUsedPos = 0;
+
    if (soundon == 0)
    {
       SoundEnabled = 0;
       ReleaseDirectSound();
       return FALSE;
    }
-   else if (SoundEnabled == 0)
+   else if (SoundEnabled == 0 || !lpDirectSound)
       return InitSound();
 
    SoundEnabled = 0;
-
-   PrevSoundQuality=SoundQuality;
-   PrevStereoSound=StereoSound;
-
-   wfx.wFormatTag = WAVE_FORMAT_PCM;
-
-   switch (SoundQuality)
-   {
-      case 0:
-         wfx.nSamplesPerSec = 8000;
-         SoundBufferSize=1024*2;
-         break;
-      case 1:
-         wfx.nSamplesPerSec = 11025;
-         SoundBufferSize=1024*2;
-         break;
-      case 2:
-         wfx.nSamplesPerSec = 22050;
-         SoundBufferSize=1024*4;
-         break;
-      case 3:
-         wfx.nSamplesPerSec = 44100;
-         SoundBufferSize=1024*8;
-         break;
-      case 4:
-         wfx.nSamplesPerSec = 16000;
-         SoundBufferSize=1024*4;
-         break;
-      case 5:
-         wfx.nSamplesPerSec = 32000;
-         SoundBufferSize=1024*8;
-         break;
-      case 6:
-         wfx.nSamplesPerSec = 48000;
-         SoundBufferSize=1024*8;
-         break;
-      default:
-         wfx.nSamplesPerSec = 11025;
-         SoundBufferSize=1024*2;
-   }
-
-   if (StereoSound==1)
-   {
-      wfx.nChannels = 2;
-      wfx.nBlockAlign = 4;
-      SoundBufferSize*=2;
-   }
-   else
-   {
-      wfx.nChannels = 1;
-      wfx.nBlockAlign = 2;
-   }
-
-   wfx.wBitsPerSample = 16;
-   wfx.nAvgBytesPerSec = wfx.nSamplesPerSec * wfx.nBlockAlign;
-   wfx.cbSize=0;
-
-   memset(&dsbd, 0, sizeof(DSBUFFERDESC));
-   dsbd.dwSize = sizeof(DSBUFFERDESC);
-   dsbd.dwFlags = DSBCAPS_GETCURRENTPOSITION2 | DSBCAPS_STICKYFOCUS;
-   if(UsePrimaryBuffer) dsbd.dwFlags |= DSBCAPS_PRIMARYBUFFER;
-   dsbd.dwBufferBytes = UsePrimaryBuffer ? 0 : SoundBufferSize;
-   dsbd.lpwfxFormat = UsePrimaryBuffer ? NULL : &wfx;
-
-   if (DS_OK == lpDirectSound->CreateSoundBuffer(&dsbd, &lpPrimaryBuffer, NULL))
-   {
-      if(!UsePrimaryBuffer)
-      {
-         if (DS_OK == lpPrimaryBuffer->QueryInterface(IID_IDirectSoundBuffer8, (LPVOID *) &lpSoundBuffer))
-         {
-            if (DS_OK != lpSoundBuffer->Play(0,0,DSBPLAY_LOOPING))
-            {
-               return FALSE;
-            }
-         }
-         else return FALSE;
-      }
-      else
-      {
-         lpPrimaryBuffer->SetFormat(&wfx);
-         dsbcaps.dwSize=sizeof(DSBCAPS);
-         lpPrimaryBuffer->GetCaps(&dsbcaps);
-         SoundBufferSize=dsbcaps.dwBufferBytes;
-
-         if (DS_OK != lpPrimaryBuffer->Play(0,0,DSBPLAY_LOOPING))
-         {
-            return FALSE;
-         }
-      }
-
-      SoundEnabled=1;
-      FirstSound=0;
-      return TRUE;
-   }
-   else
-   {
-      return FALSE;
-   }
+   return SetupSoundFormatAndStart();
 }
 
 BOOL FAR PASCAL InitJoystickInput(LPCDIDEVICEINSTANCE pdinst, LPVOID pvRef)
@@ -2266,6 +2217,12 @@ void initwinvideo(void)
    {
       atexit(ExitFunction);
 
+      if (!TimerPeriodActive)
+      {
+         timeBeginPeriod(1);
+         TimerPeriodActive = true;
+      }
+
       if (!QueryPerformanceFrequency((LARGE_INTEGER*)&freq)) return;
 
       if (!RegisterWinClass())
@@ -2408,20 +2365,60 @@ void UpdateVFrame(void)
 
   if (SoundEnabled == 0) return;
 
-  if(!UsePrimaryBuffer) lpSoundBuffer->GetCurrentPosition(&CurrentPos,&WritePos);
-  else lpPrimaryBuffer->GetCurrentPosition(&CurrentPos,&WritePos);
+  LPDIRECTSOUNDBUFFER activeBuf = UsePrimaryBuffer ? lpPrimaryBuffer : (LPDIRECTSOUNDBUFFER)lpSoundBuffer;
+  if (!activeBuf || SoundBufferSize < (DWORD)(SPCSize * 2)) return;
 
-  if (LastUsedPos <= CurrentPos)
+  DWORD bufStatus = 0;
+  if (SUCCEEDED(activeBuf->GetStatus(&bufStatus)))
   {
-    DataNeeded=CurrentPos-LastUsedPos;
-  }
-  else
-  {
-    DataNeeded=SoundBufferSize - LastUsedPos + CurrentPos;
+    if (bufStatus & DSBSTATUS_BUFFERLOST)
+    {
+      if (DS_OK != activeBuf->Restore()) return;
+      ClearDirectSoundBuffer(activeBuf, SoundBufferSize);
+      activeBuf->Play(0, 0, DSBPLAY_LOOPING);
+      LastUsedPos = 0;
+    }
+    else if (!(bufStatus & DSBSTATUS_PLAYING))
+    {
+      activeBuf->Play(0, 0, DSBPLAY_LOOPING);
+    }
   }
 
-  DataNeeded/=(SPCSize*2);
-  DataNeeded*=(SPCSize*2);
+  if (DS_OK != activeBuf->GetCurrentPosition(&CurrentPos, &WritePos)) return;
+
+  {
+    const DWORD chunkBytes = (DWORD)(SPCSize * 2);
+    DWORD safeToPlay = (WritePos >= CurrentPos)
+      ? (WritePos - CurrentPos)
+      : (SoundBufferSize - CurrentPos + WritePos);
+    DWORD targetLead = (SoundBytesPerSec * 50) / 1000;
+    targetLead = ((targetLead + chunkBytes - 1) / chunkBytes) * chunkBytes;
+    if (targetLead < safeToPlay + chunkBytes * 3)
+      targetLead = ((safeToPlay + chunkBytes * 3 + chunkBytes - 1) / chunkBytes) * chunkBytes;
+    if (targetLead > SoundBufferSize - chunkBytes)
+      targetLead = SoundBufferSize - chunkBytes;
+
+    DWORD queued = (LastUsedPos >= CurrentPos)
+      ? (LastUsedPos - CurrentPos)
+      : (SoundBufferSize - CurrentPos + LastUsedPos);
+
+    if (LastUsedPos >= SoundBufferSize || queued < safeToPlay || queued > SoundBufferSize - chunkBytes)
+    {
+      LastUsedPos = (((WritePos + chunkBytes * 2 + chunkBytes - 1) / chunkBytes) * chunkBytes) % SoundBufferSize;
+      queued = (LastUsedPos >= CurrentPos)
+        ? (LastUsedPos - CurrentPos)
+        : (SoundBufferSize - CurrentPos + LastUsedPos);
+    }
+
+    if (queued >= targetLead)
+    {
+      DataNeeded = 0;
+    }
+    else
+    {
+      DataNeeded = (int)(((targetLead - queued) / chunkBytes) * chunkBytes);
+    }
+  }
 
   while (DataNeeded>0)
   {
@@ -2494,53 +2491,32 @@ ASM_COMMAND(_top_mmx:)
       }
     }
 
-    if(!UsePrimaryBuffer)
+    HRESULT lockHr = activeBuf->Lock(LastUsedPos, SPCSize*2, &lpvPtr1, &dwBytes1, &lpvPtr2, &dwBytes2, 0);
+    if (lockHr == DSERR_BUFFERLOST)
     {
-      if (DS_OK!=lpSoundBuffer->Lock(LastUsedPos,
-                                     SPCSize*2, &lpvPtr1,
-                                     &dwBytes1, &lpvPtr2,
-                                     &dwBytes2, 0))
-      {
-        return;
-      }
+      activeBuf->Restore();
+      return;
     }
-    else
+    if (DS_OK != lockHr)
     {
-      if (DS_OK!=lpPrimaryBuffer->Lock(LastUsedPos,
-                                       SPCSize*2, &lpvPtr1,
-                                       &dwBytes1, &lpvPtr2,
-                                       &dwBytes2, 0))
-      {
-        return;
-      }
+      return;
     }
 
     Sound=(short *)lpvPtr1;
 
     CopyMemory(lpvPtr1, &Buffer[0], dwBytes1);
 
-    if (NULL != lpvPtr2)
+    if (NULL != lpvPtr2 && dwBytes2 > 0)
     {
-      CopyMemory(lpvPtr2, &Buffer[0]+dwBytes1, dwBytes2);
+      CopyMemory(lpvPtr2, ((BYTE *)Buffer)+dwBytes1, dwBytes2);
     }
 
-    if(!UsePrimaryBuffer)
+    if (DS_OK != activeBuf->Unlock(lpvPtr1, dwBytes1, lpvPtr2, dwBytes2))
     {
-      if (DS_OK != lpSoundBuffer->Unlock(lpvPtr1, dwBytes1, lpvPtr2, dwBytes2))
-      {
-        return;
-      }
-    }
-    else
-    {
-      if (DS_OK != lpPrimaryBuffer->Unlock(lpvPtr1, dwBytes1, lpvPtr2, dwBytes2))
-      {
-        return;
-      }
+      return;
     }
 
-    LastUsedPos+=SPCSize*2;
-    if (LastUsedPos==SoundBufferSize) LastUsedPos=0;
+    LastUsedPos = (LastUsedPos + (DWORD)(SPCSize * 2)) % SoundBufferSize;
     DataNeeded-=(SPCSize*2);
   }
 }
