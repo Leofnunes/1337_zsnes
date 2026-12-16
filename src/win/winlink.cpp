@@ -307,7 +307,15 @@ extern "C" void ImportDirectX()
 
 LARGE_INTEGER qpc_start, qpc_end, qpc_freq, qpc_start2, qpc_end2;
 LONGLONG qpc_ticks_pc = 0, qpc_ticks_pc2 = 0;
-static bool frame_tick_fired = false;
+
+static inline void EnsureTimerPeriod()
+{
+   if (!TimerPeriodActive)
+   {
+      timeBeginPeriod(1);
+      TimerPeriodActive = true;
+   }
+}
 
 static inline LONGLONG CalcTicksPerPeriod(double ms)
 {
@@ -329,6 +337,7 @@ int ReInitSound();
 extern "C"
 {
    void drawscreenwin(void);
+   volatile extern WORD t1cc;
    DWORD LastUsedPos=0;
    DWORD CurMode=~0;
    void reInitSound()
@@ -675,6 +684,7 @@ LRESULT CALLBACK Main_Proc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
          if (LOWORD(wParam) != WA_INACTIVE)
          {
             IsActivated = 1;
+            EnsureTimerPeriod();
             if (FirstActivate == 0) initwinvideo();
             if (PauseFocusChange) EMUPause = 0;
             InputAcquire();
@@ -699,6 +709,7 @@ LRESULT CALLBACK Main_Proc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
          break;
       case WM_SETFOCUS:
          if (FullScreen == 0) ShowWindow(hMainWindow, SW_SHOWNORMAL);
+         EnsureTimerPeriod();
          CheckPriority();
          CheckScreenSaver();
          InputAcquire();
@@ -839,6 +850,11 @@ static BOOL SetupSoundFormatAndStart()
    wfx.nAvgBytesPerSec = wfx.nSamplesPerSec * wfx.nBlockAlign;
    wfx.cbSize=0;
    SoundBytesPerSec = wfx.nAvgBytesPerSec;
+   if (!UsePrimaryBuffer)
+   {
+      DWORD minBuf = ((SoundBytesPerSec / 4) + 511) & ~511;
+      if (SoundBufferSize < minBuf) SoundBufferSize = minBuf;
+   }
 
    memset(&dsbd, 0, sizeof(DSBUFFERDESC));
    dsbd.dwSize = sizeof(DSBUFFERDESC);
@@ -1647,15 +1663,19 @@ int InitDirectDraw()
 
    ddsd2.dwSize = sizeof(ddsd2);
    ddsd2.dwFlags = DDSD_CAPS | DDSD_HEIGHT | DDSD_WIDTH;
-   ddsd2.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN;
+   ddsd2.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_SYSTEMMEMORY;
    ddsd2.dwWidth = SurfaceX;
    ddsd2.dwHeight = SurfaceY;
 
-   // create drawing surface
+   // create drawing surface in system memory for fast CPU locks; fall back to default if needed
    if (lpDD->CreateSurface(&ddsd2, &DD_CFB, NULL) != DD_OK)
    {
-      MessageBox(NULL, "IDirectDraw7::CreateSurface failed.", "DirectDraw Error", MB_ICONERROR);
-      return FALSE;
+      ddsd2.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN;
+      if (lpDD->CreateSurface(&ddsd2, &DD_CFB, NULL) != DD_OK)
+      {
+         MessageBox(NULL, "IDirectDraw7::CreateSurface failed.", "DirectDraw Error", MB_ICONERROR);
+         return FALSE;
+      }
    }
 
    AltSurface = 0;
@@ -1795,6 +1815,7 @@ extern unsigned char romispal;
 
 void Start60HZ(void)
 {
+   EnsureTimerPeriod();
    qpc_ticks_pc2 = CalcTicksPerPeriod(UPDATE_TICKS_UDP);
 
    if (romispal==1)
@@ -1808,7 +1829,6 @@ void Start60HZ(void)
 
    QueryPerformanceCounter(&qpc_start);
    QueryPerformanceCounter(&qpc_start2);
-   frame_tick_fired = false;
 
    T36HZEnabled=0;
    T60HZEnabled=1;
@@ -1831,17 +1851,16 @@ void Stop60HZ(void)
       MultiMouseShutdown();
 
    MouseInput->Acquire();
-   frame_tick_fired = false;
 }
 
 void Start36HZ(void)
 {
+   EnsureTimerPeriod();
    qpc_ticks_pc2 = CalcTicksPerPeriod(UPDATE_TICKS_UDP);
    qpc_ticks_pc = CalcTicksPerPeriod(UPDATE_TICKS_GUI);
 
    QueryPerformanceCounter(&qpc_start);
    QueryPerformanceCounter(&qpc_start2);
-   frame_tick_fired = false;
 
    T60HZEnabled=0;
    T36HZEnabled=1;
@@ -2271,7 +2290,6 @@ void CheckTimers(void)
          {
             Game60hzcall();
             qpc_start.QuadPart += qpc_ticks_pc;
-            frame_tick_fired = true;
          }
       }
    }
@@ -2346,12 +2364,12 @@ void UpdateVFrame(void)
     DWORD safeToPlay = (WritePos >= CurrentPos)
       ? (WritePos - CurrentPos)
       : (SoundBufferSize - CurrentPos + WritePos);
-    DWORD targetLead = (SoundBytesPerSec * 50) / 1000;
+    DWORD minLead = (SoundBytesPerSec * 70) / 1000;
+    DWORD cushionLead = safeToPlay + (SoundBytesPerSec * 45) / 1000;
+    DWORD targetLead = (cushionLead > minLead) ? cushionLead : minLead;
     targetLead = ((targetLead + chunkBytes - 1) / chunkBytes) * chunkBytes;
-    if (targetLead < safeToPlay + chunkBytes * 3)
-      targetLead = ((safeToPlay + chunkBytes * 3 + chunkBytes - 1) / chunkBytes) * chunkBytes;
-    if (targetLead > SoundBufferSize - chunkBytes)
-      targetLead = SoundBufferSize - chunkBytes;
+    if (SoundBufferSize > chunkBytes * 2 && targetLead > SoundBufferSize - chunkBytes * 2)
+      targetLead = ((SoundBufferSize - chunkBytes * 2) / chunkBytes) * chunkBytes;
 
     DWORD queued = (LastUsedPos >= CurrentPos)
       ? (LastUsedPos - CurrentPos)
@@ -2359,10 +2377,8 @@ void UpdateVFrame(void)
 
     if (LastUsedPos >= SoundBufferSize || queued < safeToPlay || queued > SoundBufferSize - chunkBytes)
     {
-      LastUsedPos = (((WritePos + chunkBytes * 2 + chunkBytes - 1) / chunkBytes) * chunkBytes) % SoundBufferSize;
-      queued = (LastUsedPos >= CurrentPos)
-        ? (LastUsedPos - CurrentPos)
-        : (SoundBufferSize - CurrentPos + LastUsedPos);
+      LastUsedPos = WritePos % SoundBufferSize;
+      queued = safeToPlay;
     }
 
     if (queued >= targetLead)
@@ -3293,13 +3309,11 @@ void FrameSemaphore()
 {
    if (T60HZEnabled && qpc_freq.QuadPart > 0 && qpc_ticks_pc > 0)
    {
-      static double sleep_pad_ms = 3.0;
+      static double sleep_pad_ms = 4.0;
 
-      if (frame_tick_fired)
-      {
-         frame_tick_fired = false;
-         return;
-      }
+      if (t1cc > 0) return;
+
+      EnsureTimerPeriod();
 
       QueryPerformanceCounter(&qpc_end);
       LONGLONG remaining_ticks = qpc_ticks_pc - (qpc_end.QuadPart - qpc_start.QuadPart);
@@ -3322,11 +3336,6 @@ void FrameSemaphore()
             double needed = overshoot + 2.0;
             if (needed > 18.0) needed = 18.0;
             if (needed > sleep_pad_ms) sleep_pad_ms = needed;
-         }
-         else if (sleep_pad_ms > 3.0)
-         {
-            sleep_pad_ms -= 0.01;
-            if (sleep_pad_ms < 3.0) sleep_pad_ms = 3.0;
          }
 
          if ((t_after.QuadPart - qpc_start.QuadPart) >= (qpc_ticks_pc * 2))
