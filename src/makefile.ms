@@ -159,8 +159,8 @@ ifeq (${RELEASEGRADE},yes)
 endif
 
 ifeq (${DEBUGGER},no)
-  CFLAGSORIG+= -DNO_DEBUGGER
-  ASMFLAGSORIG+= -DNO_DEBUGGER
+  override CFLAGSORIG+= -DNO_DEBUGGER
+  override ASMFLAGSORIG+= -DNO_DEBUGGER
 endif
 
 LINK=${CPPC}
@@ -282,7 +282,7 @@ else
 endif
 
 %${OE}: %.psr
-	${PSR} -D${OS} -cheader $(patsubst %${OE},%.h,$@) -fname $(patsubst %${OE},%,$@) $@.psr.c $<
+	${PSR} -D${OS} $(if $(filter no,${DEBUGGER}),-DNO_DEBUGGER,) -cheader $(patsubst %${OE},%.h,$@) -fname $(patsubst %${OE},%,$@) $@.psr.c $<
 ifneq (${ENV},msvc)
 	${CC} ${CFLAGS} -O1 -o $@ -c $@.psr.c
 else

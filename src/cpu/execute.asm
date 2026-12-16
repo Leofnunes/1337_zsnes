@@ -584,11 +584,13 @@ NEWSYM init18_2hz
 NEWSYM handler8h
     cli
     push ds
-    push eax
+    push es
+    pushad
 ;    mov ax,0
     mov ax,[cs:dssel]
 NEWSYM handler8hseg
     mov ds,ax
+    mov es,ax
     call Game60hzcall
     mov eax,[timercount]
     sub dword[timeradj],eax
@@ -599,7 +601,8 @@ NEWSYM handler8hseg
 .noupd
     mov al,20h
     out 20h,al
-    pop eax
+    popad
+    pop es
     pop ds
     sti
     iretd

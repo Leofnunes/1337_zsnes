@@ -1390,7 +1390,7 @@ extern unsigned char pal16b[1024];
 extern unsigned char pal16bcl[1024];
 extern unsigned char pal16bclha[1024];
 extern unsigned char pal16bxcl[256];
-extern unsigned char SPCRAM[65472];
+extern unsigned char SPCRAM[65536];
 
 extern unsigned char *sram;
 extern unsigned char *vidbuffer;

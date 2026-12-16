@@ -25,7 +25,7 @@ build_win() {
   local PREFIX="$ENV_DIR/mingw32-prefix"
   clean_psr_headers
   make -f makefile.ms -j"$JOBS" PLATFORM=win32-cross \
-    CFLAGSORIG="-march=i586 -ffast-math -fomit-frame-pointer -fno-unroll-loops -Wall -Wno-unused -I. -I$PREFIX/include" \
+    CFLAGSORIG="-march=i586 -ffast-math -fomit-frame-pointer -fno-unroll-loops -fno-strict-aliasing -Wall -Wno-unused -I. -I$PREFIX/include" \
     DEBUGGER=no \
     STRIP="-s -static-libgcc -static-libstdc++" \
     LIBSORIG="-L$PREFIX/lib -lz -lpng"
@@ -39,7 +39,7 @@ build_dos() {
   export PATH="$ENV_DIR/djgpp/bin:$PATH"
   clean_psr_headers
   make -f makefile.ms -j"$JOBS" PLATFORM=dos-cross \
-    CFLAGSORIG="-march=i586 -ffast-math -fomit-frame-pointer -fno-unroll-loops -Wall -Wno-unused -I. -I$DPREFIX/include" \
+    CFLAGSORIG="-march=i586 -ffast-math -fomit-frame-pointer -fno-unroll-loops -fno-strict-aliasing -Wall -Wno-unused -I. -I$DPREFIX/include" \
     DEBUGGER=no \
     STRIP="-s" \
     LIBSORIG="-L$DPREFIX/lib -lz -lpng"
