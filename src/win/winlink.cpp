@@ -337,14 +337,18 @@ void DDrawError(){
 
 extern "C" BYTE curblank;
 extern "C" WORD totlines;
+extern BYTE BorderlessFS;
 
 void DrawScreen()
 {
-   if (FullScreen == 1)
+   BOOL useExclusive = (FullScreen == 1 && BorderlessFS == 0);
+   IDirectDrawSurface7 *srcSurf = (AltSurface == 0 ? DD_CFB : DD_CFB16);
+
+   if (useExclusive)
    {
       if (TripleBufferWin == 1 || KitchenSync == 1 || (KitchenSyncPAL == 1 && totlines == 314))
       {
-         if (DD_BackBuffer->Blt(&rcWindow, DD_CFB, &BlitArea, DDBLT_WAIT, NULL) == DDERR_SURFACELOST)
+         if (DD_BackBuffer->Blt(&rcWindow, srcSurf, &BlitArea, DDBLT_WAIT, NULL) == DDERR_SURFACELOST)
            DD_Primary->Restore();
 
          if (DD_Primary->Flip(NULL, DDFLIP_WAIT) == DDERR_SURFACELOST)
@@ -352,7 +356,7 @@ void DrawScreen()
 
          if (KitchenSync == 1 || (KitchenSyncPAL == 1 && totlines == 314))
          {
-            if (DD_BackBuffer->Blt(&rcWindow, DD_CFB, &BlitArea, DDBLT_WAIT, NULL) == DDERR_SURFACELOST)
+            if (DD_BackBuffer->Blt(&rcWindow, srcSurf, &BlitArea, DDBLT_WAIT, NULL) == DDERR_SURFACELOST)
               DD_Primary->Restore();
 
             if (DD_Primary->Flip(NULL, DDFLIP_WAIT) == DDERR_SURFACELOST)
@@ -368,8 +372,8 @@ void DrawScreen()
                DDrawError();
             }
          }
-         DD_Primary->Blt(&rcWindow, DD_CFB, &BlitArea, DDBLT_WAIT, NULL);
-         DD_Primary->Restore();
+         if (DD_Primary->Blt(&rcWindow, srcSurf, &BlitArea, DDBLT_WAIT, NULL) == DDERR_SURFACELOST)
+           DD_Primary->Restore();
       }
    }
    else
@@ -381,7 +385,8 @@ void DrawScreen()
             DDrawError();
          }
       }
-      DD_Primary->Blt(&rcWindow, AltSurface == 0 ? DD_CFB : DD_CFB16, &BlitArea, DDBLT_WAIT, NULL);
+      if (DD_Primary->Blt(&rcWindow, srcSurf, &BlitArea, DDBLT_WAIT, NULL) == DDERR_SURFACELOST)
+        DD_Primary->Restore();
    }
 }
 
@@ -1407,6 +1412,7 @@ extern BYTE hqFilterlevel;
 
 DWORD FirstVid=1;
 DWORD FirstFull=1;
+BYTE BorderlessFS=0;
 DWORD DMode=0;
 DWORD SMode=0;
 DWORD DSMode=0;
@@ -1415,6 +1421,51 @@ DWORD prevHQMode=~0;
 DWORD prevNTSCMode=0;
 DWORD prevScanlines=~0;
 WORD Refresh = 0;
+
+extern "C" {
+void KeepTVRatio();
+bool CheckTVRatioReq();
+}
+
+static void UpdateWinBlitRect(DWORD HQMode)
+{
+   GetClientRect(hMainWindow, &rcWindow);
+   ClientToScreen(hMainWindow, (LPPOINT)&rcWindow);
+   ClientToScreen(hMainWindow, (LPPOINT)&rcWindow + 1);
+
+   if (FullScreen == 1)
+   {
+     if ((HQMode && !DSMode) || (BorderlessFS && !SMode && !DSMode && !CheckTVRatioReq()))
+     {
+       int marginx = (rcWindow.right - rcWindow.left - BlitArea.right + BlitArea.left)/2;
+       int marginy = (rcWindow.bottom - rcWindow.top - BlitArea.bottom + BlitArea.top)/2;
+       if (marginx>0)
+       {
+         rcWindow.left += marginx;
+         rcWindow.right -= marginx;
+       }
+       if (marginy>0)
+       {
+         rcWindow.top += marginy;
+         rcWindow.bottom -= marginy;
+       }
+     }
+
+     if ((DSMode == 1) && (scanlines != 0))
+     {
+       int OldHeight = rcWindow.bottom - rcWindow.top;
+       if ((OldHeight % 240) == 0)
+       {
+         int NewHeight = (OldHeight/240)*resolutn;
+         rcWindow.top += (OldHeight - NewHeight)/2;
+         rcWindow.bottom = rcWindow.top + NewHeight;
+       }
+     }
+   }
+
+   if (CheckTVRatioReq())
+     KeepTVRatio();
+}
 
 int InitDirectDraw()
 {
@@ -1456,10 +1507,7 @@ int InitDirectDraw()
 
    ReleaseDirectDraw();
 
-   GetClientRect(hMainWindow, &rcWindow);
-   ClientToScreen(hMainWindow, ( LPPOINT )&rcWindow);
-   ClientToScreen(hMainWindow, ( LPPOINT )&rcWindow + 1);
-
+   BorderlessFS = 0;
    FullScreen=GUIWFVID[cvidmode];
    DSMode=GUIDSMODE[cvidmode];
 
@@ -1472,35 +1520,7 @@ int InitDirectDraw()
      if ((GUIHQ4X[cvidmode] != 0) && (hqFilterlevel == 4)) HQMode=4;
    }
 
-  if (FullScreen == 1)
-  {
-    if (HQMode && !DSMode)
-    {
-      int marginx = (rcWindow.right - rcWindow.left - BlitArea.right + BlitArea.left)/2;
-      int marginy = (rcWindow.bottom - rcWindow.top - BlitArea.bottom + BlitArea.top)/2;
-      if (marginx>0)
-      {
-        rcWindow.left += marginx;
-        rcWindow.right -= marginx;
-      }
-      if (marginy>0)
-      {
-        rcWindow.top += marginy;
-        rcWindow.bottom -= marginy;
-      }
-    }
-
-    if ((DSMode == 1) && (scanlines != 0))
-    {
-      int OldHeight = rcWindow.bottom - rcWindow.top;
-      if ((OldHeight % 240) == 0)
-      {
-        int NewHeight = (OldHeight/240)*resolutn;
-        rcWindow.top += (OldHeight - NewHeight)/2;
-        rcWindow.bottom = rcWindow.top + NewHeight;
-      }
-    }
-  }
+   UpdateWinBlitRect(HQMode);
 
    if (pDirectDrawCreateEx(NULL, (void **)&lpDD, IID_IDirectDraw7, NULL) != DD_OK)
    {
@@ -1512,22 +1532,48 @@ int InitDirectDraw()
    {
       if (lpDD->SetCooperativeLevel(hMainWindow, DDSCL_FULLSCREEN | DDSCL_EXCLUSIVE | DDSCL_ALLOWREBOOT) != DD_OK)
       {
-         MessageBox(NULL, "IDirectDraw7::SetCooperativeLevel failed.", "DirectDraw Error", MB_ICONERROR);
-         return FALSE;
+         BorderlessFS = 1;
       }
-      if (lpDD->SetDisplayMode(WindowWidth, WindowHeight, 16, Refresh, 0) != DD_OK)
+      else
       {
-         if (lpDD->SetDisplayMode(WindowWidth, WindowHeight, 16, 0, 0) != DD_OK)
+         HRESULT dmodeRes = DDERR_GENERIC;
+         if (Refresh != 0)
          {
-           MessageBox(NULL, "IDirectDraw7::SetDisplayMode failed.\nMake sure your video card supports this mode.", "DirectDraw Error", MB_ICONERROR);
-           return FALSE;
+            dmodeRes = lpDD->SetDisplayMode(WindowWidth, WindowHeight, 32, Refresh, 0);
+            if (dmodeRes != DD_OK)
+               dmodeRes = lpDD->SetDisplayMode(WindowWidth, WindowHeight, 16, Refresh, 0);
          }
-         else
+         if (dmodeRes != DD_OK)
          {
-           KitchenSync = 0;
-           KitchenSyncPAL = 0;
-           Refresh = 0;
+            dmodeRes = lpDD->SetDisplayMode(WindowWidth, WindowHeight, 32, 0, 0);
+            if (dmodeRes != DD_OK)
+               dmodeRes = lpDD->SetDisplayMode(WindowWidth, WindowHeight, 16, 0, 0);
+            if (dmodeRes == DD_OK)
+            {
+               KitchenSync = 0;
+               KitchenSyncPAL = 0;
+               Refresh = 0;
+            }
          }
+         if (dmodeRes != DD_OK)
+         {
+            BorderlessFS = 1;
+         }
+      }
+
+      if (BorderlessFS == 1)
+      {
+         KitchenSync = 0;
+         KitchenSyncPAL = 0;
+         Refresh = 0;
+         if (lpDD->SetCooperativeLevel(hMainWindow, DDSCL_NORMAL) != DD_OK)
+         {
+            MessageBox(NULL, "IDirectDraw7::SetCooperativeLevel failed.", "DirectDraw Error", MB_ICONERROR);
+            return FALSE;
+         }
+         MoveWindow(hMainWindow, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), TRUE);
+         CheckAlwaysOnTop();
+         UpdateWinBlitRect(HQMode);
       }
    }
    else
@@ -1540,12 +1586,14 @@ int InitDirectDraw()
       CheckAlwaysOnTop();
    }
 
+   BOOL useExclusive = (FullScreen == 1 && BorderlessFS == 0);
+
    ZeroMemory(&ddsd2, sizeof(DDSURFACEDESC2));
    ddsd2.dwSize = sizeof(DDSURFACEDESC2);
    ddsd2.dwFlags = DDSD_CAPS;
    ddsd2.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE;
 
-   if (FullScreen == 1)
+   if (useExclusive)
    {
       ddsd2.dwFlags |= DDSD_BACKBUFFERCOUNT;
       ddsd2.dwBackBufferCount = 2;
@@ -1554,7 +1602,7 @@ int InitDirectDraw()
 
    HRESULT hRes = lpDD->CreateSurface(&ddsd2, &DD_Primary, NULL);
 
-   if (FullScreen == 1)
+   if (useExclusive)
    {
      if ((hRes == DDERR_OUTOFMEMORY) || (hRes == DDERR_OUTOFVIDEOMEMORY))
      {
@@ -1569,7 +1617,7 @@ int InitDirectDraw()
       return FALSE;
    }
 
-   if (FullScreen == 1)
+   if (useExclusive)
    {
       ddsd2.ddsCaps.dwCaps = DDSCAPS_BACKBUFFER;
       if (DD_Primary->GetAttachedSurface(&ddsd2.ddsCaps, &DD_BackBuffer) != DD_OK)
@@ -1878,25 +1926,34 @@ void SetHiresOpt()
 
 void KeepTVRatio()
 {
-  int ratiox = WindowWidth*3;
-  int ratioy = WindowHeight*4;
+  int destW = rcWindow.right - rcWindow.left;
+  int destH = rcWindow.bottom - rcWindow.top;
+  int num = 0, den = 0;
 
-  int marginchange;
-  int marginmod;
-
-  if (ratiox < ratioy)
+  switch (Keep4_3Ratio)
   {
-    marginchange = (WindowHeight-(ratiox/4))/2;
-    marginmod = (WindowHeight-(ratiox/4))%2;
-    rcWindow.top += marginchange;
-    rcWindow.bottom -= (marginchange+marginmod);
+    case 1: num = 4;  den = 3;  break;
+    case 2: num = 8;  den = 7;  break;
+    case 3: num = 16; den = 10; break;
+    case 4: num = 16; den = 9;  break;
+    default: return;
   }
-  else if (ratiox > ratioy)
+
+  if (destW <= 0 || destH <= 0) return;
+
+  if (destW * den < destH * num)
   {
-    marginchange = (WindowWidth-(ratioy/3))/2;
-    marginmod = (WindowWidth-(ratioy/3))%2;
-    rcWindow.left += marginchange;
-    rcWindow.right -= (marginchange+marginmod);
+    int targetH = (destW * den) / num;
+    int margin = (destH - targetH) / 2;
+    rcWindow.top += margin;
+    rcWindow.bottom = rcWindow.top + targetH;
+  }
+  else if (destW * den > destH * num)
+  {
+    int targetW = (destH * num) / den;
+    int margin = (destW - targetW) / 2;
+    rcWindow.left += margin;
+    rcWindow.right = rcWindow.left + targetW;
   }
 }
 
@@ -1904,7 +1961,7 @@ extern "C" char GUIKEEP43[];
 
 bool CheckTVRatioReq()
 {
-  return(GUIKEEP43[cvidmode] && Keep4_3Ratio);
+  return(GUIKEEP43[cvidmode] && (Keep4_3Ratio >= 1 && Keep4_3Ratio <= 4));
 }
 
 void initwinvideo(void)
@@ -1916,7 +1973,7 @@ void initwinvideo(void)
 
    if (FirstActivate && NTSCFilter) NTSCFilterInit();
 
-   if (cvidmode == 37 || cvidmode == 38 || cvidmode == 41)
+   if (cvidmode >= 78 && cvidmode <= 82)
    {
      SetHiresOpt();
    }
@@ -2022,7 +2079,77 @@ void initwinvideo(void)
       case 39:
       case 40:
       case 41:
+         WindowWidth=1280;
+         WindowHeight=720;
+         break;
       case 42:
+      case 43:
+      case 44:
+      case 45:
+         WindowWidth=1280;
+         WindowHeight=800;
+         break;
+      case 46:
+      case 47:
+      case 48:
+      case 49:
+         WindowWidth=1366;
+         WindowHeight=768;
+         break;
+      case 50:
+      case 51:
+      case 52:
+      case 53:
+         WindowWidth=1440;
+         WindowHeight=900;
+         break;
+      case 54:
+      case 55:
+      case 56:
+      case 57:
+         WindowWidth=1600;
+         WindowHeight=900;
+         break;
+      case 58:
+      case 59:
+      case 60:
+      case 61:
+         WindowWidth=1680;
+         WindowHeight=1050;
+         break;
+      case 62:
+      case 63:
+      case 64:
+      case 65:
+         WindowWidth=1920;
+         WindowHeight=1080;
+         break;
+      case 66:
+      case 67:
+      case 68:
+      case 69:
+         WindowWidth=1920;
+         WindowHeight=1200;
+         break;
+      case 70:
+      case 71:
+      case 72:
+      case 73:
+         WindowWidth=2560;
+         WindowHeight=1440;
+         break;
+      case 74:
+      case 75:
+      case 76:
+      case 77:
+         WindowWidth=3840;
+         WindowHeight=2160;
+         break;
+      case 78:
+      case 79:
+      case 80:
+      case 81:
+      case 82:
          WindowWidth=CustomResX;
          WindowHeight=CustomResY;
          break;
@@ -2099,7 +2226,10 @@ void initwinvideo(void)
       if (FullScreen==0 && newmode == 1) { X = MainWindowX; Y = MainWindowY; }
          else if (FullScreen==0) { MainWindowX = X; MainWindowY = Y; }
 
-      MoveWindow(hMainWindow, X, Y, WindowWidth, WindowHeight, TRUE);
+      if (FullScreen==1 && BorderlessFS==1 && newmode==0)
+         MoveWindow(hMainWindow, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), TRUE);
+      else
+         MoveWindow(hMainWindow, X, Y, WindowWidth, WindowHeight, TRUE);
 
       wndpl.length = sizeof(wndpl);
       GetWindowPlacement(hMainWindow, &wndpl);
@@ -2108,44 +2238,7 @@ void initwinvideo(void)
       AdjustWindowRectEx(&rc1,GetWindowLong(hMainWindow, GWL_STYLE),
       GetMenu(hMainWindow) != NULL, GetWindowLong(hMainWindow, GWL_EXSTYLE));
 
-      GetClientRect(hMainWindow, &rcWindow);
-      ClientToScreen(hMainWindow, (LPPOINT) &rcWindow);
-      ClientToScreen(hMainWindow, (LPPOINT) &rcWindow + 1);
-
-      if (FullScreen == 1)
-      {
-        if (HQMode && !DSMode)
-        {
-          int marginx = (rcWindow.right - rcWindow.left - BlitArea.right + BlitArea.left)/2;
-          int marginy = (rcWindow.bottom - rcWindow.top - BlitArea.bottom + BlitArea.top)/2;
-
-          if (marginx>0)
-          {
-            rcWindow.left += marginx;
-            rcWindow.right -= marginx;
-          }
-          if (marginy>0)
-          {
-            rcWindow.top += marginy;
-            rcWindow.bottom -= marginy;
-          }
-        }
-
-        if ((DSMode == 1) && (scanlines != 0))
-        {
-          int OldHeight = rcWindow.bottom - rcWindow.top;
-          if ((OldHeight % 240) == 0)
-          {
-            int NewHeight = (OldHeight/240)*resolutn;
-            rcWindow.top += (OldHeight - NewHeight)/2;
-            rcWindow.bottom = rcWindow.top + NewHeight;
-            clear_display();
-          }
-        }
-      }
-
-      if (CheckTVRatioReq())
-        KeepTVRatio();
+      UpdateWinBlitRect(HQMode);
    }
    else
    {
@@ -2214,10 +2307,12 @@ void initwinvideo(void)
    {
       ReleaseDirectDraw();
       InitDirectDraw();
-      if (CheckTVRatioReq())
-        KeepTVRatio();
       clearwin();
       Clear2xSaIBuffer();
+      clear_display();
+   }
+   else if (!FirstVid && newmode == 0)
+   {
       clear_display();
    }
 }
@@ -2483,13 +2578,12 @@ extern "C"
 
 void clear_display()
 {
-  if (FullScreen == 1)
+  DDBLTFX ddbltfx;
+  ddbltfx.dwSize = sizeof(ddbltfx);
+  ddbltfx.dwFillColor = 0;
+
+  if (FullScreen == 1 && BorderlessFS == 0)
   {
-    DDBLTFX ddbltfx;
-
-    ddbltfx.dwSize = sizeof(ddbltfx);
-    ddbltfx.dwFillColor = 0;
-
     if (TripleBufferWin == 1)
     {
       if ((DD_Primary != NULL) && (DD_BackBuffer != NULL))
@@ -2525,6 +2619,15 @@ void clear_display()
           DD_Primary->Restore();
       }
     }
+  }
+  else if (DD_Primary != NULL && hMainWindow != NULL)
+  {
+    RECT rcFill;
+    GetClientRect(hMainWindow, &rcFill);
+    ClientToScreen(hMainWindow, (LPPOINT)&rcFill);
+    ClientToScreen(hMainWindow, (LPPOINT)&rcFill + 1);
+    if (DD_Primary->Blt(&rcFill, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &ddbltfx) == DDERR_SURFACELOST)
+      DD_Primary->Restore();
   }
 }
 

@@ -221,7 +221,7 @@ cvidmode db 4
 
 %ifndef __MSDOS__
 @
-@ Custom Resolution X and Y for Custom Video Modes [256x224..2048x1536]
+@ Custom Resolution X and Y for Custom Video Modes [256x224..7680x4320]
 CustomResX dd 640
 CustomResY dd 480
 %endif
@@ -379,7 +379,7 @@ KitchenSyncPAL db 0
 @ This can be used for Variable ODS Windowed and Custom Res OD Fullscreen.
 %endif
 @ It is not recommended to enable this while under 298x224.
-@ Disable this if you want to use the non-standard ratio instead.
+@ Aspect Ratio Mode (0 = Stretch, 1 = 4:3, 2 = 8:7, 3 = 16:10, 4 = 16:9)
 Keep4_3Ratio db 1
 
 %else

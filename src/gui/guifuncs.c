@@ -392,9 +392,9 @@ void GUIRestoreVars()
   CheckValueBounds(&Palette0, 0, 1, 1, UB);
 #endif
 #ifdef __WIN32__
-  CheckValueBounds(&cvidmode, 0, 42, 2, UB);
-  CheckValueBounds(&PrevWinMode, 0, 42, 2, UB);
-  CheckValueBounds(&PrevFSMode, 0, 42, 6, UB);
+  CheckValueBounds(&cvidmode, 0, 82, 2, UB);
+  CheckValueBounds(&PrevWinMode, 0, 82, 2, UB);
+  CheckValueBounds(&PrevFSMode, 0, 82, 6, UB);
 #endif
 #ifdef __UNIXSDL__
 #ifdef __OPENGL__
@@ -411,8 +411,8 @@ void GUIRestoreVars()
   CheckValueBounds(&cvidmode, 0, 18, 4, UB);
 #endif
 #ifndef __MSDOS__
-  CheckValueBounds(&CustomResX, 256, 2048, 640, UD);
-  CheckValueBounds(&CustomResY, 224, 1536, 480, UD);
+  CheckValueBounds(&CustomResX, 256, 7680, 640, UD);
+  CheckValueBounds(&CustomResY, 224, 4320, 480, UD);
 #endif
 
   CheckValueBounds(&antienab, 0, 1, 0, UB);
@@ -457,7 +457,7 @@ void GUIRestoreVars()
   CheckValueBounds(&KitchenSyncPAL, 0, 1, 0, UB);
 #endif
 #ifndef __MSDOS__
-  CheckValueBounds(&Keep4_3Ratio, 0, 1, 1, UB);
+  CheckValueBounds(&Keep4_3Ratio, 0, 4, 1, UB);
 #else
   CheckValueBounds(&smallscreenon, 0, 1, 0, UD);
   CheckValueBounds(&ScreenScale, 0, 1, 0, UB);
@@ -1810,12 +1810,10 @@ void GetCustomXY()
 
 void SetCustomXY()
 {
-  if(!((atoi(GUICustomX) < 256) || (atoi(GUICustomX) > 2048) || (atoi(GUICustomY) < 224) || (atoi(GUICustomY) > 1536)))
+  if(!((atoi(GUICustomX) < 256) || (atoi(GUICustomX) > 7680) || (atoi(GUICustomY) < 224) || (atoi(GUICustomY) > 4320)))
   {
     CustomResX = atoi(GUICustomX);
     CustomResY = atoi(GUICustomY);
-    if(CustomResX < 298)
-      Keep4_3Ratio = 0;
   }
 }
 
@@ -1823,10 +1821,7 @@ extern char ShowKeep43;
 
 void Keep43Check()
 {
-  if((CustomResX*3) == (CustomResY*4))
-    ShowKeep43 = 0;
-  else
-    ShowKeep43 = 1;
+  ShowKeep43 = 1;
 }
 
 #endif

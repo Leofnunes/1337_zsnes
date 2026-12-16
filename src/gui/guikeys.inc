@@ -1182,6 +1182,8 @@ GUIVideoKeys:
 %ifdef __WIN32__
   cmp byte[NTSCFilter],0
   je .noforce4_3
+  cmp byte[Keep4_3Ratio],0
+  jne .noforce4_3
   mov byte[Keep4_3Ratio],1
 .noforce4_3
 %endif
@@ -1395,7 +1397,11 @@ GUIVideoKeys:
   mov bl,[cvidmode]
   cmp byte[GUIKEEP43+ebx],0
   je near .nokeep4_3
-  xor byte[Keep4_3Ratio],1
+  inc byte[Keep4_3Ratio]
+  cmp byte[Keep4_3Ratio],4
+  jbe .ratio_ok
+  mov byte[Keep4_3Ratio],0
+.ratio_ok
   pushad
   call initwinvideo
   call Clear2xSaIBuffer

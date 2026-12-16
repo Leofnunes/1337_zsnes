@@ -1232,11 +1232,23 @@ GUIWinClicked:
 %%noclick
 %endmacro
 
+%macro GUIPButtonHoleK 5
+  GUIClickArea %1+1,%2+1,%1+42,%2+8,%%noclick
+  mov %3,%4
+  pushad
+  call %5
+  call Clear2xSaIBuffer
+  popad
+%%noclick
+%endmacro
+
 %macro GUIClickCButtonN 4
   GUIClickArea %1+1,%2+3,%1+6,%2+8,%%noclick
 %ifdef __WIN32__
   cmp %3,1
   je %%dontenablek43
+  cmp byte[Keep4_3Ratio],0
+  jne %%dontenablek43
   mov byte[Keep4_3Ratio],1
 %%dontenablek43
 %endif
@@ -2466,11 +2478,15 @@ DisplayGUIVideoClick:
 %endif
 
 %ifndef __MSDOS__
-  xor ebx,ebx                             ; Keep 4:3 Ratio
+  xor ebx,ebx                             ; Aspect Ratio
   mov bl,[cvidmode]
   cmp byte[GUIKEEP43+ebx],0
   je near .nocheckboxk43
-  GUIClickCButtonK 18,175,byte[Keep4_3Ratio],initwinvideo
+  GUIPButtonHoleK 18,176,byte[Keep4_3Ratio],0,initwinvideo
+  GUIPButtonHoleK 88,176,byte[Keep4_3Ratio],1,initwinvideo
+  GUIPButtonHoleK 138,176,byte[Keep4_3Ratio],2,initwinvideo
+  GUIPButtonHoleK 18,187,byte[Keep4_3Ratio],3,initwinvideo
+  GUIPButtonHoleK 88,187,byte[Keep4_3Ratio],4,initwinvideo
 .nocheckboxk43
 %endif
 

@@ -2189,7 +2189,7 @@ DisplayGUIVideo:
 %endif
 
 %ifndef __MSDOS__
-  xor eax,eax                                     ; Keep 4:3 Ratio
+  xor eax,eax                                     ; Aspect Ratio
   mov al,[cvidmode]
   cmp byte[GUIKEEP43+eax],0
   je near .nocheckboxk43
@@ -2198,8 +2198,12 @@ DisplayGUIVideo:
   popad
   cmp byte[ShowKeep43],0
   je near .nocheckboxk43
-  GUIDisplayTextY 5,13,170,GUIVideoTextB5
-  GUIDisplayCheckboxu 5,18,175,Keep4_3Ratio,GUIVideoTextB5a,8
+  GUIDisplayTextY 5,13,170,GUIVideoTextB5ar
+  GUIDisplayButtonHoleTu 5,18,176,byte[Keep4_3Ratio],0,GUIVideoTextB5e,0
+  GUIDisplayButtonHoleTu 5,88,176,byte[Keep4_3Ratio],1,GUIVideoTextB5f,0
+  GUIDisplayButtonHoleTu 5,138,176,byte[Keep4_3Ratio],2,GUIVideoTextB5g,0
+  GUIDisplayButtonHoleTu 5,18,187,byte[Keep4_3Ratio],3,GUIVideoTextB5h,0
+  GUIDisplayButtonHoleTu 5,88,187,byte[Keep4_3Ratio],4,GUIVideoTextB5i,0
 .nocheckboxk43
 %endif
 
@@ -2346,7 +2350,13 @@ GUIVideoTextB4b db 'TRIPLE BUFFERING',0  ; -3
 
 GUIVideoTextB5 db 'DISPLAY OPTIONS:',0   ; Video.Display
 %ifndef __MSDOS__
+GUIVideoTextB5ar db 'ASPECT RATIO:',0
 GUIVideoTextB5a db 'USE 4:3 RATIO',0
+GUIVideoTextB5e db 'STRETCH',0
+GUIVideoTextB5f db '4:3',0
+GUIVideoTextB5g db '8:7',0
+GUIVideoTextB5h db '16:10',0
+GUIVideoTextB5i db '16:9',0
 NEWSYM ShowKeep43, db 0
 %else
 GUIVideoTextB5b db 'SMALL SCREEN',0      ; -c
