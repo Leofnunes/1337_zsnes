@@ -1509,15 +1509,15 @@ int InitDirectDraw()
          HRESULT dmodeRes = DDERR_GENERIC;
          if (Refresh != 0)
          {
-            dmodeRes = lpDD->SetDisplayMode(WindowWidth, WindowHeight, 32, Refresh, 0);
+            dmodeRes = lpDD->SetDisplayMode(WindowWidth, WindowHeight, 16, Refresh, 0);
             if (dmodeRes != DD_OK)
-               dmodeRes = lpDD->SetDisplayMode(WindowWidth, WindowHeight, 16, Refresh, 0);
+               dmodeRes = lpDD->SetDisplayMode(WindowWidth, WindowHeight, 32, Refresh, 0);
          }
          if (dmodeRes != DD_OK)
          {
-            dmodeRes = lpDD->SetDisplayMode(WindowWidth, WindowHeight, 32, 0, 0);
+            dmodeRes = lpDD->SetDisplayMode(WindowWidth, WindowHeight, 16, 0, 0);
             if (dmodeRes != DD_OK)
-               dmodeRes = lpDD->SetDisplayMode(WindowWidth, WindowHeight, 16, 0, 0);
+               dmodeRes = lpDD->SetDisplayMode(WindowWidth, WindowHeight, 32, 0, 0);
             if (dmodeRes == DD_OK)
             {
                KitchenSync = 0;
@@ -1653,11 +1653,9 @@ int InitDirectDraw()
 
    AltSurface = 0;
 
-   // create alt. drawing surface
-   if ( BitDepth == 32 )
+   // create alt. drawing surface when needed on 32-bit desktop/display
+   if ( BitDepth == 32 && ((SurfaceX==512) || (SurfaceX==602) || (SurfaceX==640)) && (HQMode==0) )
    {
-     if(DMode == 1 && HQMode == 0)
-       ddsd2.ddsCaps.dwCaps |= DDSCAPS_VIDEOMEMORY;
      ddsd2.dwFlags |= DDSD_PIXELFORMAT;
      ddsd2.ddpfPixelFormat.dwSize        = sizeof(DDPIXELFORMAT);
      ddsd2.ddpfPixelFormat.dwFlags       = DDPF_RGB;
@@ -1666,14 +1664,26 @@ int InitDirectDraw()
      ddsd2.ddpfPixelFormat.dwGBitMask    = 0x07E0;
      ddsd2.ddpfPixelFormat.dwBBitMask    = 0x001F;
 
-     if (lpDD->CreateSurface(&ddsd2, &DD_CFB16, NULL) != DD_OK)
+     HRESULT altRes = DDERR_GENERIC;
+     if (DMode == 1)
      {
-        MessageBox(NULL, "IDirectDraw7::CreateSurface failed. You should update your video card drivers. Alternatively, you could use a 16-bit desktop or use a non-D mode.", "DirectDraw Error", MB_ICONERROR);
-        return FALSE;
+       ddsd2.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_VIDEOMEMORY;
+       altRes = lpDD->CreateSurface(&ddsd2, &DD_CFB16, NULL);
      }
-
-     if (((SurfaceX==512) || (SurfaceX==602) || (SurfaceX==640)) && (HQMode==0))
+     if (altRes != DD_OK)
+     {
+       ddsd2.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_SYSTEMMEMORY;
+       altRes = lpDD->CreateSurface(&ddsd2, &DD_CFB16, NULL);
+     }
+     if (altRes == DD_OK)
+     {
        AltSurface = 1;
+     }
+     else
+     {
+       DD_CFB16 = NULL;
+       AltSurface = 0;
+     }
    }
 
    return TRUE;
@@ -2593,6 +2603,22 @@ volatile __int64 copymaskRB = 0x001FF800001FF800LL;
 volatile __int64 copymaskG = 0x0000FC000000FC00LL;
 volatile __int64 copymagic = 0x0008010000080100LL;
 
+static WORD Fallback16Buf[640 * 480];
+
+static void Copy16To32Surface(const WORD *src, DWORD srcPitchBytes, BYTE *dst, DWORD dstPitchBytes, DWORD w, DWORD h)
+{
+   const DWORD *lut = (const DWORD *)BitConv32Ptr;
+   for (DWORD row = 0; row < h; ++row)
+   {
+      const WORD *s = (const WORD *)((const BYTE *)src + row * srcPitchBytes);
+      DWORD *d = (DWORD *)(dst + row * dstPitchBytes);
+      for (DWORD col = 0; col < w; ++col)
+      {
+         d[col] = lut[s[col]];
+      }
+   }
+}
+
 void drawscreenwin(void)
 {
    DWORD i,j,color32;
@@ -2818,63 +2844,83 @@ void drawscreenwin(void)
 
      if (SurfaceX==512 && SurfaceY==480)
      {
-       switch (BitDepth)
+       if (BitDepth == 16 || (BitDepth == 32 && AltSurface != 0))
        {
-         case 16:
-         case 32: // using 16bpp AltSurface
-            AddEndBytes=pitch-1024;
-            NumBytesPerLine=pitch;
-            WinVidMemStart=&SurfBuf[0];
-            asm_call(copy640x480x16bwin);
-            break;
-         default:
-            UnlockSurface();
-            MessageBox (NULL, "Mode only available in 16 and 32 bit color", "DDRAW Error" , MB_ICONERROR );
-            cvidmode=2;
-            initwinvideo();
-            Sleep(1000);
-            drawscreenwin();
+         AddEndBytes=pitch-1024;
+         NumBytesPerLine=pitch;
+         WinVidMemStart=&SurfBuf[0];
+         asm_call(copy640x480x16bwin);
+       }
+       else if (BitDepth == 32)
+       {
+         AddEndBytes=0;
+         NumBytesPerLine=1024;
+         WinVidMemStart=(BYTE *)Fallback16Buf;
+         asm_call(copy640x480x16bwin);
+         Copy16To32Surface(Fallback16Buf, 1024, SurfBuf, pitch, 512, 480);
+       }
+       else
+       {
+         UnlockSurface();
+         MessageBox (NULL, "Mode only available in 16 and 32 bit color", "DDRAW Error" , MB_ICONERROR );
+         cvidmode=2;
+         initwinvideo();
+         Sleep(1000);
+         drawscreenwin();
        }
      }
 
      if (SurfaceX == 640 && SurfaceY == 480)
      {
-       switch (BitDepth)
+       if (BitDepth == 16 || (BitDepth == 32 && AltSurface != 0))
        {
-         case 16:
-         case 32: // using 16bpp AltSurface
-            AddEndBytes=pitch-1024;
-            NumBytesPerLine=pitch;
-            WinVidMemStart=&SurfBuf[(240-resolutn)*pitch+64*2];
-            asm_call(copy640x480x16bwin);
-            break;
-         default:
-            UnlockSurface();
-            MessageBox (NULL, "Mode only available in 16 and 32 bit color", "DDRAW Error" , MB_ICONERROR );
-            cvidmode=2;
-            initwinvideo();
-            Sleep(1000);
-            drawscreenwin();
+         AddEndBytes=pitch-1024;
+         NumBytesPerLine=pitch;
+         WinVidMemStart=&SurfBuf[(240-resolutn)*pitch+64*2];
+         asm_call(copy640x480x16bwin);
+       }
+       else if (BitDepth == 32)
+       {
+         AddEndBytes=1280-1024;
+         NumBytesPerLine=1280;
+         WinVidMemStart=(BYTE *)Fallback16Buf+(240-resolutn)*1280+64*2;
+         asm_call(copy640x480x16bwin);
+         Copy16To32Surface(Fallback16Buf, 1280, SurfBuf, pitch, 640, 480);
+       }
+       else
+       {
+         UnlockSurface();
+         MessageBox (NULL, "Mode only available in 16 and 32 bit color", "DDRAW Error" , MB_ICONERROR );
+         cvidmode=2;
+         initwinvideo();
+         Sleep(1000);
+         drawscreenwin();
        }
      }
      if (SurfaceX == 602 && SurfaceY == 446)
      {
-       switch (BitDepth)
+       if (BitDepth == 16 || (BitDepth == 32 && AltSurface != 0))
        {
-         case 16:
-         case 32: // using 16bpp AltSurface
-            AddEndBytes=pitch-1024;
-            NumBytesPerLine=pitch;
-            WinVidMemStart=&SurfBuf[0];
-            NTSCFilterDraw(SurfaceX, SurfaceY, pitch, WinVidMemStart);
-            break;
-         default:
-            UnlockSurface();
-            MessageBox (NULL, "Mode only available in 16 and 32 bit color", "DDRAW Error" , MB_ICONERROR );
-            cvidmode=2;
-            initwinvideo();
-            Sleep(1000);
-            drawscreenwin();
+         AddEndBytes=pitch-1024;
+         NumBytesPerLine=pitch;
+         WinVidMemStart=&SurfBuf[0];
+         NTSCFilterDraw(SurfaceX, SurfaceY, pitch, WinVidMemStart);
+       }
+       else if (BitDepth == 32)
+       {
+         NumBytesPerLine=602*2;
+         WinVidMemStart=(BYTE *)Fallback16Buf;
+         NTSCFilterDraw(SurfaceX, SurfaceY, 602*2, WinVidMemStart);
+         Copy16To32Surface(Fallback16Buf, 602*2, SurfBuf, pitch, 602, 446);
+       }
+       else
+       {
+         UnlockSurface();
+         MessageBox (NULL, "Mode only available in 16 and 32 bit color", "DDRAW Error" , MB_ICONERROR );
+         cvidmode=2;
+         initwinvideo();
+         Sleep(1000);
+         drawscreenwin();
        }
      }
    }
