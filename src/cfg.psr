@@ -378,6 +378,12 @@ SetRefreshRate db 60
 @ This option is completely useless in a non-fullscreen mode.
 KitchenSync db 0
 KitchenSyncPAL db 0
+
+@
+@ Use OpenGL Video Renderer on Windows (0 = DirectDraw 7, 1 = OpenGL)
+UseOpenGLWin db 0
+@ Use Bilinear Filtering in OpenGL Renderer (0 = Nearest, 1 = Bilinear)
+GLBilinear db 1
 %endif
 
 @

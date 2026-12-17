@@ -2317,6 +2317,31 @@ DisplayGUIVideoClick:
   GUITextBoxInputNach 191,130,239,140,13,5,SetCustomXY
 %endif
 
+%ifdef __WIN32__
+  GUIClickArea 134,158,225,165,.noddclick
+  cmp byte[UseOpenGLWin],0
+  je .noddclick
+  mov byte[UseOpenGLWin],0
+  pushad
+  call initDirectDraw
+  call Clear2xSaIBuffer
+  popad
+.noddclick
+  GUIClickArea 134,169,205,176,.noglclick
+  cmp byte[UseOpenGLWin],1
+  je .noglclick
+  mov byte[UseOpenGLWin],1
+  pushad
+  call initDirectDraw
+  call Clear2xSaIBuffer
+  popad
+.noglclick
+  cmp byte[UseOpenGLWin],1
+  jne .noglbilinearclick
+  GUIClickCButton 133,179,byte[GLBilinear]
+.noglbilinearclick
+%endif
+
 .notmodestab
 
   cmp dword[GUIVideoTabs],2               ; Filters tab

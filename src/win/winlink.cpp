@@ -222,8 +222,127 @@ static lpDirectDrawCreateEx pDirectDrawCreateEx;
 typedef HRESULT (WINAPI* lpDirectSoundCreate8)(LPCGUID pcGuidDevice, LPDIRECTSOUND8 *ppDS8, LPUNKNOWN pUnkOuter);
 static lpDirectSoundCreate8 pDirectSoundCreate8;
 
+static void ReleaseOpenGL();
+static void RenderOpenGLScreen();
+
+typedef unsigned int ZGLenum;
+typedef int ZGLint;
+typedef int ZGLsizei;
+typedef unsigned int ZGLuint;
+typedef float ZGLfloat;
+typedef double ZGLdouble;
+typedef unsigned int ZGLbitfield;
+
+#define ZGL_COLOR_BUFFER_BIT   0x00004000
+#define ZGL_TEXTURE_2D         0x0DE1
+#define ZGL_BLEND              0x0BE2
+#define ZGL_DEPTH_TEST         0x0B71
+#define ZGL_SCISSOR_TEST       0x0C11
+#define ZGL_DITHER             0x0BD0
+#define ZGL_UNPACK_ROW_LENGTH  0x0CF2
+#define ZGL_UNPACK_ALIGNMENT   0x0CF5
+#define ZGL_TEXTURE_MAG_FILTER 0x2800
+#define ZGL_TEXTURE_MIN_FILTER 0x2801
+#define ZGL_TEXTURE_WRAP_S     0x2802
+#define ZGL_TEXTURE_WRAP_T     0x2803
+#define ZGL_NEAREST            0x2600
+#define ZGL_LINEAR             0x2601
+#define ZGL_CLAMP              0x2900
+#define ZGL_CLAMP_TO_EDGE      0x812F
+#define ZGL_RGB                0x1907
+#define ZGL_RGBA               0x1908
+#define ZGL_BGRA               0x80E1
+#define ZGL_UNSIGNED_BYTE      0x1401
+#define ZGL_QUADS              0x0007
+#define ZGL_PROJECTION         0x1701
+#define ZGL_MODELVIEW          0x1700
+#define ZGL_VERSION            0x1F02
+#define ZGL_EXTENSIONS         0x1F03
+
+typedef HGLRC (WINAPI *lpwglCreateContext)(HDC);
+typedef BOOL  (WINAPI *lpwglMakeCurrent)(HDC, HGLRC);
+typedef BOOL  (WINAPI *lpwglDeleteContext)(HGLRC);
+typedef PROC  (WINAPI *lpwglGetProcAddress)(LPCSTR);
+typedef BOOL  (WINAPI *lpwglSwapIntervalEXT)(int);
+
+typedef void (WINAPI *lpglGenTextures)(ZGLsizei, ZGLuint *);
+typedef void (WINAPI *lpglDeleteTextures)(ZGLsizei, const ZGLuint *);
+typedef void (WINAPI *lpglBindTexture)(ZGLenum, ZGLuint);
+typedef void (WINAPI *lpglTexImage2D)(ZGLenum, ZGLint, ZGLint, ZGLsizei, ZGLsizei, ZGLint, ZGLenum, ZGLenum, const void *);
+typedef void (WINAPI *lpglTexSubImage2D)(ZGLenum, ZGLint, ZGLint, ZGLint, ZGLsizei, ZGLsizei, ZGLenum, ZGLenum, const void *);
+typedef void (WINAPI *lpglTexParameteri)(ZGLenum, ZGLenum, ZGLint);
+typedef void (WINAPI *lpglPixelStorei)(ZGLenum, ZGLint);
+typedef void (WINAPI *lpglEnable)(ZGLenum);
+typedef void (WINAPI *lpglDisable)(ZGLenum);
+typedef void (WINAPI *lpglViewport)(ZGLint, ZGLint, ZGLsizei, ZGLsizei);
+typedef void (WINAPI *lpglMatrixMode)(ZGLenum);
+typedef void (WINAPI *lpglLoadIdentity)(void);
+typedef void (WINAPI *lpglOrtho)(ZGLdouble, ZGLdouble, ZGLdouble, ZGLdouble, ZGLdouble, ZGLdouble);
+typedef void (WINAPI *lpglBegin)(ZGLenum);
+typedef void (WINAPI *lpglEnd)(void);
+typedef void (WINAPI *lpglTexCoord2f)(ZGLfloat, ZGLfloat);
+typedef void (WINAPI *lpglVertex2f)(ZGLfloat, ZGLfloat);
+typedef void (WINAPI *lpglClearColor)(ZGLfloat, ZGLfloat, ZGLfloat, ZGLfloat);
+typedef void (WINAPI *lpglClear)(ZGLbitfield);
+typedef void (WINAPI *lpglColor4f)(ZGLfloat, ZGLfloat, ZGLfloat, ZGLfloat);
+typedef const unsigned char* (WINAPI *lpglGetString)(ZGLenum);
+
+static HMODULE hM_opengl32 = NULL;
+static BOOL GLActive = FALSE;
+static BOOL glClassRegistered = FALSE;
+static HWND hGLWnd = NULL;
+static HDC hGLDC = NULL;
+static HGLRC hGLRC = NULL;
+static DWORD *glSurfBuf = NULL;
+static DWORD glSurfPixels = 0;
+static DWORD *glUploadSwizzleBuf = NULL;
+static DWORD glUploadSwizzlePixels = 0;
+static ZGLuint glTexId = 0;
+static int glTexW = 0;
+static int glTexH = 0;
+static int glClientW = 0;
+static int glClientH = 0;
+static BOOL glSupportsBGRA = FALSE;
+static BOOL glSupportsClampToEdge = FALSE;
+static BYTE lastGLBilinear = 255;
+static BYTE lastGLVsync = 255;
+
+static lpwglCreateContext pwglCreateContext = NULL;
+static lpwglMakeCurrent pwglMakeCurrent = NULL;
+static lpwglDeleteContext pwglDeleteContext = NULL;
+static lpwglGetProcAddress pwglGetProcAddress = NULL;
+static lpwglSwapIntervalEXT pwglSwapIntervalEXT = NULL;
+
+static lpglGenTextures pglGenTextures = NULL;
+static lpglDeleteTextures pglDeleteTextures = NULL;
+static lpglBindTexture pglBindTexture = NULL;
+static lpglTexImage2D pglTexImage2D = NULL;
+static lpglTexSubImage2D pglTexSubImage2D = NULL;
+static lpglTexParameteri pglTexParameteri = NULL;
+static lpglPixelStorei pglPixelStorei = NULL;
+static lpglEnable pglEnable = NULL;
+static lpglDisable pglDisable = NULL;
+static lpglViewport pglViewport = NULL;
+static lpglMatrixMode pglMatrixMode = NULL;
+static lpglLoadIdentity pglLoadIdentity = NULL;
+static lpglOrtho pglOrtho = NULL;
+static lpglBegin pglBegin = NULL;
+static lpglEnd pglEnd = NULL;
+static lpglTexCoord2f pglTexCoord2f = NULL;
+static lpglVertex2f pglVertex2f = NULL;
+static lpglClearColor pglClearColor = NULL;
+static lpglClear pglClear = NULL;
+static lpglColor4f pglColor4f = NULL;
+static lpglGetString pglGetString = NULL;
+
 extern "C" void FreeDirectX()
 {
+   ReleaseOpenGL();
+   if (hM_opengl32)
+   {
+      FreeLibrary(hM_opengl32);
+      hM_opengl32 = NULL;
+   }
    FreeLibrary(hM_dsound);
    FreeLibrary(hM_ddraw);
    FreeLibrary(hM_dinput8);
@@ -359,6 +478,11 @@ extern BYTE BorderlessFS;
 
 void DrawScreen()
 {
+   if (GLActive)
+   {
+      RenderOpenGLScreen();
+      return;
+   }
    BOOL useExclusive = (FullScreen == 1 && BorderlessFS == 0);
    IDirectDrawSurface7 *srcSurf = (AltSurface == 0 ? DD_CFB : DD_CFB16);
 
@@ -1174,6 +1298,7 @@ void ReleaseDirectSound()
 
 void ReleaseDirectDraw()
 {
+   ReleaseOpenGL();
    if (DD_CFB)
    {
       DD_CFB->Release();
@@ -1462,6 +1587,409 @@ static void UpdateWinBlitRect(DWORD HQMode)
      KeepTVRatio();
 }
 
+static LRESULT CALLBACK GLChildProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+   if (msg == WM_NCHITTEST) return HTTRANSPARENT;
+   if (msg == WM_ERASEBKGND) return 1;
+   return DefWindowProc(hwnd, msg, wParam, lParam);
+}
+
+static BOOL LoadOpenGLProcs()
+{
+   if (!hM_opengl32)
+   {
+      hM_opengl32 = LoadLibraryA("opengl32.dll");
+      if (!hM_opengl32) return FALSE;
+   }
+
+   pwglCreateContext  = (lpwglCreateContext)GetProcAddress(hM_opengl32, "wglCreateContext");
+   pwglMakeCurrent    = (lpwglMakeCurrent)GetProcAddress(hM_opengl32, "wglMakeCurrent");
+   pwglDeleteContext  = (lpwglDeleteContext)GetProcAddress(hM_opengl32, "wglDeleteContext");
+   pwglGetProcAddress = (lpwglGetProcAddress)GetProcAddress(hM_opengl32, "wglGetProcAddress");
+
+   pglGenTextures    = (lpglGenTextures)GetProcAddress(hM_opengl32, "glGenTextures");
+   pglDeleteTextures = (lpglDeleteTextures)GetProcAddress(hM_opengl32, "glDeleteTextures");
+   pglBindTexture    = (lpglBindTexture)GetProcAddress(hM_opengl32, "glBindTexture");
+   pglTexImage2D     = (lpglTexImage2D)GetProcAddress(hM_opengl32, "glTexImage2D");
+   pglTexSubImage2D  = (lpglTexSubImage2D)GetProcAddress(hM_opengl32, "glTexSubImage2D");
+   pglTexParameteri  = (lpglTexParameteri)GetProcAddress(hM_opengl32, "glTexParameteri");
+   pglPixelStorei    = (lpglPixelStorei)GetProcAddress(hM_opengl32, "glPixelStorei");
+   pglEnable         = (lpglEnable)GetProcAddress(hM_opengl32, "glEnable");
+   pglDisable        = (lpglDisable)GetProcAddress(hM_opengl32, "glDisable");
+   pglViewport       = (lpglViewport)GetProcAddress(hM_opengl32, "glViewport");
+   pglMatrixMode     = (lpglMatrixMode)GetProcAddress(hM_opengl32, "glMatrixMode");
+   pglLoadIdentity   = (lpglLoadIdentity)GetProcAddress(hM_opengl32, "glLoadIdentity");
+   pglOrtho          = (lpglOrtho)GetProcAddress(hM_opengl32, "glOrtho");
+   pglBegin          = (lpglBegin)GetProcAddress(hM_opengl32, "glBegin");
+   pglEnd            = (lpglEnd)GetProcAddress(hM_opengl32, "glEnd");
+   pglTexCoord2f     = (lpglTexCoord2f)GetProcAddress(hM_opengl32, "glTexCoord2f");
+   pglVertex2f       = (lpglVertex2f)GetProcAddress(hM_opengl32, "glVertex2f");
+   pglClearColor     = (lpglClearColor)GetProcAddress(hM_opengl32, "glClearColor");
+   pglClear          = (lpglClear)GetProcAddress(hM_opengl32, "glClear");
+   pglColor4f        = (lpglColor4f)GetProcAddress(hM_opengl32, "glColor4f");
+   pglGetString      = (lpglGetString)GetProcAddress(hM_opengl32, "glGetString");
+
+   return (pwglCreateContext && pwglMakeCurrent && pwglDeleteContext &&
+           pglGenTextures && pglDeleteTextures && pglBindTexture && pglTexImage2D &&
+           pglTexSubImage2D && pglTexParameteri && pglPixelStorei && pglEnable &&
+           pglDisable && pglViewport && pglMatrixMode && pglLoadIdentity && pglOrtho &&
+           pglBegin && pglEnd && pglTexCoord2f && pglVertex2f && pglClearColor &&
+           pglClear && pglColor4f && pglGetString);
+}
+
+static void ReleaseOpenGL()
+{
+   GLActive = FALSE;
+
+   if (hGLDC && hGLRC)
+   {
+      if (pwglMakeCurrent) pwglMakeCurrent(hGLDC, hGLRC);
+      if (glTexId && pglDeleteTextures)
+      {
+         pglDeleteTextures(1, &glTexId);
+         glTexId = 0;
+      }
+      if (pwglMakeCurrent) pwglMakeCurrent(NULL, NULL);
+   }
+   else
+   {
+      glTexId = 0;
+   }
+
+   if (hGLRC && pwglDeleteContext)
+   {
+      pwglDeleteContext(hGLRC);
+      hGLRC = NULL;
+   }
+   else
+   {
+      hGLRC = NULL;
+   }
+
+   if (hGLWnd && hGLDC)
+   {
+      ReleaseDC(hGLWnd, hGLDC);
+      hGLDC = NULL;
+   }
+   else
+   {
+      hGLDC = NULL;
+   }
+
+   if (hGLWnd)
+   {
+      DestroyWindow(hGLWnd);
+      hGLWnd = NULL;
+   }
+
+   if (hMainWindow)
+   {
+      LONG style = GetWindowLong(hMainWindow, GWL_STYLE);
+      if (style & WS_CLIPCHILDREN)
+         SetWindowLong(hMainWindow, GWL_STYLE, style & ~WS_CLIPCHILDREN);
+   }
+
+   if (glSurfBuf)
+   {
+      free(glSurfBuf);
+      glSurfBuf = NULL;
+   }
+   glSurfPixels = 0;
+
+   if (glUploadSwizzleBuf)
+   {
+      free(glUploadSwizzleBuf);
+      glUploadSwizzleBuf = NULL;
+   }
+   glUploadSwizzlePixels = 0;
+
+   pwglSwapIntervalEXT = NULL;
+   glTexW = 0;
+   glTexH = 0;
+   glClientW = 0;
+   glClientH = 0;
+   lastGLBilinear = 255;
+   lastGLVsync = 255;
+}
+
+static int NextPow2(int v)
+{
+   int p = 1;
+   while (p < v) p <<= 1;
+   return p;
+}
+
+static BOOL InitOpenGL(DWORD HQMode)
+{
+   if (!hMainWindow || !LoadOpenGLProcs())
+      return FALSE;
+
+   if (!glClassRegistered)
+   {
+      WNDCLASSA wc;
+      memset(&wc, 0, sizeof(wc));
+      wc.style = CS_OWNDC;
+      wc.lpfnWndProc = GLChildProc;
+      wc.hInstance = hInst;
+      wc.lpszClassName = "ZSNESGL";
+      if (!RegisterClassA(&wc))
+         return FALSE;
+      glClassRegistered = TRUE;
+   }
+
+   if (FullScreen == 1)
+   {
+      int scrW = GetSystemMetrics(SM_CXSCREEN);
+      int scrH = GetSystemMetrics(SM_CYSCREEN);
+      BorderlessFS = 1;
+      MoveWindow(hMainWindow, 0, 0, scrW, scrH, TRUE);
+   }
+   else
+   {
+      BorderlessFS = 0;
+   }
+
+   RECT rcClient;
+   GetClientRect(hMainWindow, &rcClient);
+   if (rcClient.right <= 0) rcClient.right = 1;
+   if (rcClient.bottom <= 0) rcClient.bottom = 1;
+
+   LONG style = GetWindowLong(hMainWindow, GWL_STYLE);
+   SetWindowLong(hMainWindow, GWL_STYLE, style | WS_CLIPCHILDREN);
+
+   hGLWnd = CreateWindowExA(0, "ZSNESGL", "", WS_CHILD | WS_VISIBLE | WS_DISABLED,
+                            0, 0, rcClient.right, rcClient.bottom,
+                            hMainWindow, NULL, hInst, NULL);
+   if (!hGLWnd)
+   {
+      ReleaseOpenGL();
+      return FALSE;
+   }
+
+   hGLDC = GetDC(hGLWnd);
+   if (!hGLDC)
+   {
+      ReleaseOpenGL();
+      return FALSE;
+   }
+
+   PIXELFORMATDESCRIPTOR pfd;
+   memset(&pfd, 0, sizeof(pfd));
+   pfd.nSize = sizeof(pfd);
+   pfd.nVersion = 1;
+   pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+   pfd.iPixelType = PFD_TYPE_RGBA;
+   pfd.cColorBits = 32;
+   pfd.iLayerType = PFD_MAIN_PLANE;
+
+   int pf = ChoosePixelFormat(hGLDC, &pfd);
+   if (pf == 0 || !SetPixelFormat(hGLDC, pf, &pfd))
+   {
+      ReleaseOpenGL();
+      return FALSE;
+   }
+
+   hGLRC = pwglCreateContext(hGLDC);
+   if (!hGLRC || !pwglMakeCurrent(hGLDC, hGLRC))
+   {
+      ReleaseOpenGL();
+      return FALSE;
+   }
+
+   const char *verStr = (const char *)pglGetString(ZGL_VERSION);
+   const char *extStr = (const char *)pglGetString(ZGL_EXTENSIONS);
+   int major = 1, minor = 0;
+   if (verStr)
+   {
+      major = atoi(verStr);
+      const char *dot = strchr(verStr, '.');
+      if (dot) minor = atoi(dot + 1);
+   }
+   BOOL gl12plus = (major > 1 || (major == 1 && minor >= 2));
+   glSupportsBGRA = (gl12plus || (extStr && strstr(extStr, "GL_EXT_bgra") != NULL));
+   glSupportsClampToEdge = (gl12plus || (extStr && strstr(extStr, "GL_EXT_texture_edge_clamp") != NULL));
+
+   pwglSwapIntervalEXT = NULL;
+   if (pwglGetProcAddress)
+   {
+      PROC swapProc = pwglGetProcAddress("wglSwapIntervalEXT");
+      DWORD_PTR addr = (DWORD_PTR)swapProc;
+      if (addr > 3 && addr != (DWORD_PTR)-1)
+         pwglSwapIntervalEXT = (lpwglSwapIntervalEXT)swapProc;
+   }
+   if (pwglSwapIntervalEXT)
+   {
+      pwglSwapIntervalEXT(vsyncon ? 1 : 0);
+      lastGLVsync = vsyncon;
+   }
+
+   BitDepth = 32;
+   GBitMask = 0;
+   AltSurface = 0;
+
+   DWORD pixels = SurfaceX * SurfaceY;
+   if (pixels == 0) pixels = 256 * 240;
+   glSurfBuf = (DWORD *)calloc(pixels, sizeof(DWORD));
+   if (!glSurfBuf)
+   {
+      ReleaseOpenGL();
+      return FALSE;
+   }
+   glSurfPixels = pixels;
+
+   glTexW = NextPow2((int)SurfaceX);
+   glTexH = NextPow2((int)SurfaceY);
+   DWORD *zeroTex = (DWORD *)calloc((size_t)glTexW * (size_t)glTexH, sizeof(DWORD));
+
+   pglGenTextures(1, &glTexId);
+   pglBindTexture(ZGL_TEXTURE_2D, glTexId);
+   pglTexParameteri(ZGL_TEXTURE_2D, ZGL_TEXTURE_WRAP_S, glSupportsClampToEdge ? ZGL_CLAMP_TO_EDGE : ZGL_CLAMP);
+   pglTexParameteri(ZGL_TEXTURE_2D, ZGL_TEXTURE_WRAP_T, glSupportsClampToEdge ? ZGL_CLAMP_TO_EDGE : ZGL_CLAMP);
+   ZGLint filt = GLBilinear ? ZGL_LINEAR : ZGL_NEAREST;
+   pglTexParameteri(ZGL_TEXTURE_2D, ZGL_TEXTURE_MIN_FILTER, filt);
+   pglTexParameteri(ZGL_TEXTURE_2D, ZGL_TEXTURE_MAG_FILTER, filt);
+   lastGLBilinear = GLBilinear;
+
+   pglTexImage2D(ZGL_TEXTURE_2D, 0, ZGL_RGB, glTexW, glTexH, 0,
+                 glSupportsBGRA ? ZGL_BGRA : ZGL_RGBA, ZGL_UNSIGNED_BYTE, zeroTex);
+   free(zeroTex);
+
+   glClientW = rcClient.right;
+   glClientH = rcClient.bottom;
+   GLActive = TRUE;
+   UpdateWinBlitRect(HQMode);
+   return TRUE;
+}
+
+static void RenderOpenGLScreen()
+{
+   if (!GLActive || !hGLWnd || !hGLDC || !hGLRC || !glSurfBuf)
+      return;
+
+   RECT rcClient;
+   GetClientRect(hMainWindow, &rcClient);
+   int clientW = rcClient.right;
+   int clientH = rcClient.bottom;
+   if (clientW <= 0 || clientH <= 0)
+      return;
+
+   if (clientW != glClientW || clientH != glClientH)
+   {
+      MoveWindow(hGLWnd, 0, 0, clientW, clientH, FALSE);
+      glClientW = clientW;
+      glClientH = clientH;
+   }
+
+   pwglMakeCurrent(hGLDC, hGLRC);
+
+   if (pwglSwapIntervalEXT && lastGLVsync != vsyncon)
+   {
+      pwglSwapIntervalEXT(vsyncon ? 1 : 0);
+      lastGLVsync = vsyncon;
+   }
+
+   int srcX = BlitArea.left;
+   int srcY = BlitArea.top;
+   int copyW = BlitArea.right - BlitArea.left;
+   int copyH = BlitArea.bottom - BlitArea.top;
+   if (srcX < 0) srcX = 0;
+   if (srcY < 0) srcY = 0;
+   if (copyW <= 0 || srcX + copyW > (int)SurfaceX) copyW = (int)SurfaceX - srcX;
+   if (copyH <= 0 || srcY + copyH > (int)SurfaceY) copyH = (int)SurfaceY - srcY;
+   if (copyW <= 0 || copyH <= 0)
+      return;
+
+   pglBindTexture(ZGL_TEXTURE_2D, glTexId);
+   if (lastGLBilinear != GLBilinear)
+   {
+      ZGLint filt = GLBilinear ? ZGL_LINEAR : ZGL_NEAREST;
+      pglTexParameteri(ZGL_TEXTURE_2D, ZGL_TEXTURE_MIN_FILTER, filt);
+      pglTexParameteri(ZGL_TEXTURE_2D, ZGL_TEXTURE_MAG_FILTER, filt);
+      lastGLBilinear = GLBilinear;
+   }
+
+   const DWORD *srcPtr = glSurfBuf + (DWORD)srcY * SurfaceX + (DWORD)srcX;
+   pglPixelStorei(ZGL_UNPACK_ALIGNMENT, 4);
+   if (glSupportsBGRA)
+   {
+      pglPixelStorei(ZGL_UNPACK_ROW_LENGTH, (ZGLint)SurfaceX);
+      pglTexSubImage2D(ZGL_TEXTURE_2D, 0, 0, 0, copyW, copyH, ZGL_BGRA, ZGL_UNSIGNED_BYTE, srcPtr);
+      if (GLBilinear && copyH < glTexH)
+      {
+         pglTexSubImage2D(ZGL_TEXTURE_2D, 0, 0, copyH, copyW, 1, ZGL_BGRA, ZGL_UNSIGNED_BYTE,
+                          srcPtr + (DWORD)(copyH - 1) * SurfaceX);
+      }
+      pglPixelStorei(ZGL_UNPACK_ROW_LENGTH, 0);
+   }
+   else
+   {
+      DWORD needed = (DWORD)copyW * (DWORD)copyH;
+      if (glUploadSwizzlePixels < needed)
+      {
+         free(glUploadSwizzleBuf);
+         glUploadSwizzleBuf = (DWORD *)malloc(needed * sizeof(DWORD));
+         glUploadSwizzlePixels = glUploadSwizzleBuf ? needed : 0;
+      }
+      if (glUploadSwizzleBuf)
+      {
+         DWORD *dst = glUploadSwizzleBuf;
+         for (int y = 0; y < copyH; y++)
+         {
+            const DWORD *row = srcPtr + (DWORD)y * SurfaceX;
+            for (int x = 0; x < copyW; x++)
+            {
+               DWORD px = row[x];
+               *dst++ = (px & 0xFF00FF00u) | ((px & 0xFFu) << 16) | ((px >> 16) & 0xFFu);
+            }
+         }
+         pglPixelStorei(ZGL_UNPACK_ROW_LENGTH, 0);
+         pglTexSubImage2D(ZGL_TEXTURE_2D, 0, 0, 0, copyW, copyH, ZGL_RGBA, ZGL_UNSIGNED_BYTE, glUploadSwizzleBuf);
+         if (GLBilinear && copyH < glTexH)
+         {
+            pglTexSubImage2D(ZGL_TEXTURE_2D, 0, 0, copyH, copyW, 1, ZGL_RGBA, ZGL_UNSIGNED_BYTE,
+                             glUploadSwizzleBuf + (DWORD)(copyH - 1) * (DWORD)copyW);
+         }
+      }
+   }
+
+   pglDisable(ZGL_SCISSOR_TEST);
+   pglDisable(ZGL_DEPTH_TEST);
+   pglDisable(ZGL_BLEND);
+   pglDisable(ZGL_DITHER);
+   pglViewport(0, 0, clientW, clientH);
+   pglClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+   pglClear(ZGL_COLOR_BUFFER_BIT);
+
+   RECT rcGL = rcWindow;
+   MapWindowPoints(HWND_DESKTOP, hMainWindow, (LPPOINT)&rcGL, 2);
+   int vpX = rcGL.left;
+   int vpY = clientH - rcGL.bottom;
+   int vpW = rcGL.right - rcGL.left;
+   int vpH = rcGL.bottom - rcGL.top;
+   if (vpW < 1) vpW = clientW;
+   if (vpH < 1) vpH = clientH;
+
+   pglViewport(vpX, vpY, vpW, vpH);
+   pglMatrixMode(ZGL_PROJECTION);
+   pglLoadIdentity();
+   pglOrtho(0.0, 1.0, 1.0, 0.0, -1.0, 1.0);
+   pglMatrixMode(ZGL_MODELVIEW);
+   pglLoadIdentity();
+
+   ZGLfloat uMax = (ZGLfloat)copyW / (ZGLfloat)glTexW;
+   ZGLfloat vMax = (ZGLfloat)copyH / (ZGLfloat)glTexH;
+   pglEnable(ZGL_TEXTURE_2D);
+   pglColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+   pglBegin(ZGL_QUADS);
+      pglTexCoord2f(0.0f, 0.0f); pglVertex2f(0.0f, 0.0f);
+      pglTexCoord2f(uMax, 0.0f); pglVertex2f(1.0f, 0.0f);
+      pglTexCoord2f(uMax, vMax); pglVertex2f(1.0f, 1.0f);
+      pglTexCoord2f(0.0f, vMax); pglVertex2f(0.0f, 1.0f);
+   pglEnd();
+
+   SwapBuffers(hGLDC);
+}
+
 int InitDirectDraw()
 {
    DDSURFACEDESC2 ddsd2;
@@ -1513,6 +2041,13 @@ int InitDirectDraw()
      if ((GUIHQ2X[cvidmode] != 0) && (hqFilterlevel == 2)) HQMode=2;
      if ((GUIHQ3X[cvidmode] != 0) && (hqFilterlevel == 3)) HQMode=3;
      if ((GUIHQ4X[cvidmode] != 0) && (hqFilterlevel == 4)) HQMode=4;
+   }
+
+   if (UseOpenGLWin)
+   {
+      if (InitOpenGL(HQMode))
+         return 1;
+      UseOpenGLWin = 0;
    }
 
    if (pDirectDrawCreateEx(NULL, (void **)&lpDD, IID_IDirectDraw7, NULL) != DD_OK)
@@ -1719,6 +2254,12 @@ DWORD LockSurface()
 {
   HRESULT hRes;
 
+  if (GLActive)
+  {
+    SurfBuf = (BYTE *)glSurfBuf;
+    return SurfaceX * sizeof(DWORD);
+  }
+
   if (AltSurface == 0)
   {
     if (DD_CFB != NULL)
@@ -1781,6 +2322,9 @@ DWORD LockSurface()
 
 void UnlockSurface()
 {
+  if (GLActive)
+    return;
+
   if (AltSurface == 0)
     DD_CFB->Unlock((struct tagRECT *)ddsd.lpSurface);
   else
@@ -2543,6 +3087,35 @@ extern "C"
 
 void clear_display()
 {
+  if (GLActive)
+  {
+    if (glSurfBuf && glSurfPixels > 0)
+      memset(glSurfBuf, 0, glSurfPixels * sizeof(DWORD));
+    if (hGLWnd && hGLDC && hGLRC)
+    {
+      RECT rcClient;
+      GetClientRect(hMainWindow, &rcClient);
+      if (rcClient.right > 0 && rcClient.bottom > 0)
+      {
+        if (rcClient.right != glClientW || rcClient.bottom != glClientH)
+        {
+          MoveWindow(hGLWnd, 0, 0, rcClient.right, rcClient.bottom, FALSE);
+          glClientW = rcClient.right;
+          glClientH = rcClient.bottom;
+        }
+        pwglMakeCurrent(hGLDC, hGLRC);
+        pglDisable(ZGL_SCISSOR_TEST);
+        pglViewport(0, 0, rcClient.right, rcClient.bottom);
+        pglClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        pglClear(ZGL_COLOR_BUFFER_BIT);
+        SwapBuffers(hGLDC);
+        pglClear(ZGL_COLOR_BUFFER_BIT);
+        SwapBuffers(hGLDC);
+      }
+    }
+    return;
+  }
+
   DDBLTFX ddbltfx;
   ddbltfx.dwSize = sizeof(ddbltfx);
   ddbltfx.dwFillColor = 0;

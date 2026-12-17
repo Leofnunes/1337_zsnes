@@ -455,6 +455,8 @@ void GUIRestoreVars()
   CheckValueBounds(&SetRefreshRate, 50, 180, 60, UB);
   CheckValueBounds(&KitchenSync, 0, 1, 0, UB);
   CheckValueBounds(&KitchenSyncPAL, 0, 1, 0, UB);
+  CheckValueBounds(&UseOpenGLWin, 0, 1, 0, UB);
+  CheckValueBounds(&GLBilinear, 0, 1, 1, UB);
 #endif
   CheckValueBounds(&Keep4_3Ratio, 0, 4, 1, UB);
 #ifdef __MSDOS__
