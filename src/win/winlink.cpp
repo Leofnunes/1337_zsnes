@@ -2608,14 +2608,68 @@ static WORD Fallback16Buf[640 * 480];
 
 static void Copy16To32Surface(const WORD *src, DWORD srcPitchBytes, BYTE *dst, DWORD dstPitchBytes, DWORD w, DWORD h)
 {
-   const DWORD *lut = (const DWORD *)BitConv32Ptr;
+   if (MMXSupport == 1 && w >= 4)
+   {
+      static const unsigned __int64 maskR = 0xF800F800F800F800ULL;
+      static const unsigned __int64 maskG = 0x07E007E007E007E0ULL;
+      static const unsigned __int64 maskB = 0x001F001F001F001FULL;
+      static const unsigned __int64 maskA = 0xFF00FF00FF00FF00ULL;
+      DWORD blocks = w >> 2;
+      DWORD rem = w & 3;
+
+      for (DWORD row = 0; row < h; ++row)
+      {
+         const WORD *s = (const WORD *)((const BYTE *)src + row * srcPitchBytes);
+         DWORD *d = (DWORD *)(dst + row * dstPitchBytes);
+         DWORD cnt = blocks;
+         __asm__ __volatile__ (
+            "movq mm4, %[mR]\n\t"
+            "movq mm5, %[mG]\n\t"
+            "movq mm6, %[mB]\n\t"
+            "movq mm7, %[mA]\n\t"
+            "1:\n\t"
+            "movq mm0, [%[s]]\n\t"
+            "movq mm1, mm0\n\t"
+            "movq mm2, mm0\n\t"
+            "pand mm0, mm4\n\t"
+            "pand mm1, mm5\n\t"
+            "pand mm2, mm6\n\t"
+            "psrlw mm0, 8\n\t"
+            "psllw mm1, 5\n\t"
+            "psllw mm2, 3\n\t"
+            "por mm0, mm7\n\t"
+            "por mm1, mm2\n\t"
+            "movq mm3, mm1\n\t"
+            "punpcklwd mm1, mm0\n\t"
+            "punpckhwd mm3, mm0\n\t"
+            "movq [%[d]], mm1\n\t"
+            "movq [%[d]+8], mm3\n\t"
+            "add %[s], 8\n\t"
+            "add %[d], 16\n\t"
+            "dec %[cnt]\n\t"
+            "jnz 1b\n\t"
+            "emms\n\t"
+            : [s] "+r" (s), [d] "+r" (d), [cnt] "+r" (cnt)
+            : [mR] "m" (maskR), [mG] "m" (maskG), [mB] "m" (maskB), [mA] "m" (maskA)
+            : "memory", "cc"
+         );
+         for (DWORD col = 0; col < rem; ++col)
+         {
+            DWORD px = s[col];
+            d[col] = ((px & 0xF800) << 8) | ((px & 0x07E0) << 5) | ((px & 0x001F) << 3) | 0xFF000000;
+         }
+      }
+      return;
+   }
+
    for (DWORD row = 0; row < h; ++row)
    {
       const WORD *s = (const WORD *)((const BYTE *)src + row * srcPitchBytes);
       DWORD *d = (DWORD *)(dst + row * dstPitchBytes);
       for (DWORD col = 0; col < w; ++col)
       {
-         d[col] = lut[s[col]];
+         DWORD px = s[col];
+         d[col] = ((px & 0xF800) << 8) | ((px & 0x07E0) << 5) | ((px & 0x001F) << 3) | 0xFF000000;
       }
    }
 }
@@ -2783,6 +2837,8 @@ void drawscreenwin(void)
            break;
          }
          case 32:
+         {
+            DWORD endRow = ((DWORD)resolutn + 8 < 240) ? ((DWORD)resolutn + 8) : 240;
             for(j=0;j<8;j++)
             {
               SURFDW=(DWORD *) &SurfBuf[j*pitch];
@@ -2794,8 +2850,9 @@ void drawscreenwin(void)
               }
             }
 
-            for(j=8;(int)j<(resolutn-1)+8;j++)
+            for(j=8;j<endRow;j++)
             {
+               SURFDW=(DWORD *) &SurfBuf[j*pitch];
                color32=0x7F000000;
                for(i=0;i<32;i++)
                {
@@ -2804,10 +2861,8 @@ void drawscreenwin(void)
 
                for(i=32;i<(256+32);i++)
                {
-                  color32=(((*(WORD *)(ScreenPtr))&0xF800)<<8)+
-                          (((*(WORD *)(ScreenPtr))&0x07E0)<<5)+
-                          (((*(WORD *)(ScreenPtr))&0x001F)<<3)+0xFF000000;
-//                  SURFDW[i]=color32;
+                  DWORD px = *(WORD *)(ScreenPtr);
+                  SURFDW[i] = ((px & 0xF800) << 8) | ((px & 0x07E0) << 5) | ((px & 0x001F) << 3) | 0xFF000000;
                   ScreenPtr+=2;
                }
 
@@ -2818,10 +2873,9 @@ void drawscreenwin(void)
                }
 
                ScreenPtr=ScreenPtr+576-512;
-               SURFDW=(DWORD *) &SurfBuf[(j)*pitch];
             }
 
-            for(j=((resolutn-1)+8);j<240;j++)
+            for(j=endRow;j<240;j++)
             {
                SURFDW=(DWORD *) &SurfBuf[j*pitch];
 
@@ -2832,6 +2886,7 @@ void drawscreenwin(void)
                }
             }
             break;
+         }
          default:
             UnlockSurface();
             MessageBox (NULL, "Mode only available in 16 and 32 bit color", "DDRAW Error" , MB_ICONERROR );
@@ -2989,7 +3044,7 @@ void WinUpdateDevices()
       return;
    }
    if (keys2[0x38] != 0 && keys2[0x3E] != 0) exit(0);
-   if (keys2[0xB8] != 0 && keys2[0x1C] != 0 || keys2[0x38] != 0 && keys2[0x1C] != 0)
+   if ((keys2[0xB8] != 0 && keys2[0x1C] != 0) || (keys2[0x38] != 0 && keys2[0x1C] != 0))
    {
       asm_call(SwitchFullScreen);
       return;
@@ -3456,10 +3511,10 @@ void DoSleep()
 }
 
 extern "C" unsigned int PrevBuildNum;
+extern "C" unsigned int version_hash();
 
 void DisplayWIPDisclaimer()
 {
-  unsigned int version_hash();
   unsigned int CurrentBuildNum = version_hash();
 
    if (CurrentBuildNum != PrevBuildNum)

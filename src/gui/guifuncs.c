@@ -1314,7 +1314,7 @@ void GUIQuickLoadUpdate()
     }
     else
     {
-      strncpy(p_dest, p_src, srclen);
+      memcpy(p_dest, p_src, srclen);
       memset(p_dest+srclen, ' ', 28-srclen);
     }
   }
