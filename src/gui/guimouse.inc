@@ -1036,11 +1036,12 @@ GUIProcCustomVideo:
   mov byte[GUICBHold],0
   mov dword[GUIInputBox],0
 %ifdef __WIN32__
-  cmp byte[cvidmode],37
+  cmp byte[cvidmode],31
+  jne .notcustomres
 %else
   cmp byte[cvidmode],20
-%endif
   jl .notcustomres
+%endif
   mov byte[changeRes],1
   pushad
   call initwinvideo
@@ -1053,6 +1054,27 @@ GUIProcCustomVideo:
 NEWSYM SwitchFullScreen
   pushad
   call Clear2xSaIBuffer
+%ifdef __WIN32__
+  cmp byte[WinDisplayMode],0
+  je .tofs
+  mov al,[WinDisplayMode]
+  mov [PrevFSDisplayMode],al
+  mov byte[WinDisplayMode],0
+  jmp .applyfs
+.tofs
+  mov al,[PrevFSDisplayMode]
+  cmp al,1
+  je .fsok
+  cmp al,2
+  je .fsok
+  mov al,1
+.fsok
+  mov [WinDisplayMode],al
+.applyfs
+  call initvideo
+  popad
+  ret
+%else
   xor eax,eax
   mov al,[cvidmode]
 %ifndef __MSDOS__
@@ -1076,6 +1098,7 @@ NEWSYM SwitchFullScreen
   call initvideo
   popad
   ret
+%endif
 
 GUIWindowMove:
   xor eax,eax
@@ -2325,6 +2348,38 @@ DisplayGUIVideoClick:
   GUITextBoxInputNach 191,130,239,140,13,5,SetCustomXY
 %endif
 
+%ifdef __WIN32__
+  GUIClickArea 134,61,210,68,.nowinmode
+  cmp byte[WinDisplayMode],0
+  je .nowinmode
+  mov byte[WinDisplayMode],0
+  pushad
+  call initwinvideo
+  call Clear2xSaIBuffer
+  popad
+.nowinmode
+  GUIClickArea 134,72,235,79,.noborderless
+  cmp byte[WinDisplayMode],1
+  je .noborderless
+  mov byte[WinDisplayMode],1
+  mov byte[PrevFSDisplayMode],1
+  pushad
+  call initwinvideo
+  call Clear2xSaIBuffer
+  popad
+.noborderless
+  GUIClickArea 134,83,215,90,.nofullmode
+  cmp byte[WinDisplayMode],2
+  je .nofullmode
+  mov byte[WinDisplayMode],2
+  mov byte[PrevFSDisplayMode],2
+  pushad
+  call initwinvideo
+  call Clear2xSaIBuffer
+  popad
+.nofullmode
+%endif
+
 .notmodestab
 
   cmp dword[GUIVideoTabs],2               ; Filters tab
@@ -2476,10 +2531,8 @@ DisplayGUIVideoClick:
   GUIClickCButtonT 18,145,byte[vsyncon],byte[Triplebufen]
 %endif
 %ifdef __WIN32__
-  xor ebx,ebx
-  mov bl,[cvidmode]
-  cmp byte[GUIWFVID+ebx],0
-  je near .notriplebufferwin
+  cmp byte[WinDisplayMode],2
+  jne near .notriplebufferwin
   GUIClickCButtonf 128,145,byte[TripleBufferWin],initDirectDraw
 .notriplebufferwin
   GUIClickCButtonf 18,145,byte[vsyncon],initDirectDraw

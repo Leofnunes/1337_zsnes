@@ -228,6 +228,9 @@ static void RenderOpenGLScreen();
 static void UpdateWinBlitRect(DWORD HQMode);
 static DWORD GetActiveHQMode();
 static IDirectDrawSurface7 *PrepareDirectDrawScanlineSurface(IDirectDrawSurface7 *srcSurf, RECT *outSrcRect);
+static BOOL EnsureDirectDrawSurfaces();
+static void RestoreOpenGLDisplayMode();
+static BOOL ApplyOpenGLDisplayMode(DWORD width, DWORD height);
 
 typedef unsigned int ZGLenum;
 typedef int ZGLint;
@@ -297,6 +300,8 @@ typedef const unsigned char* (WINAPI *lpglGetString)(ZGLenum);
 static HMODULE hM_opengl32 = NULL;
 static BOOL GLActive = FALSE;
 static BOOL glClassRegistered = FALSE;
+static BOOL glChangedDisplayMode = FALSE;
+static BOOL inVideoReinit = FALSE;
 static HWND hGLWnd = NULL;
 static HDC hGLDC = NULL;
 static HGLRC hGLRC = NULL;
@@ -504,6 +509,9 @@ void DrawScreen()
       RenderOpenGLScreen();
       return;
    }
+   if (!EnsureDirectDrawSurfaces())
+      return;
+
    BOOL useExclusive = (FullScreen == 1 && BorderlessFS == 0);
    IDirectDrawSurface7 *srcSurf = (AltSurface == 0 ? DD_CFB : DD_CFB16);
    RECT srcRect = BlitArea;
@@ -514,19 +522,26 @@ void DrawScreen()
    {
       if (TripleBufferWin == 1 || KitchenSync == 1 || (KitchenSyncPAL == 1 && totlines == 314))
       {
-         if (DD_BackBuffer->Blt(&rcWindow, srcSurf, &srcRect, DDBLT_WAIT, NULL) == DDERR_SURFACELOST)
-           DD_Primary->Restore();
+         HRESULT hr = DD_BackBuffer->Blt(&rcWindow, srcSurf, &srcRect, DDBLT_WAIT, NULL);
+         if (hr == DDERR_SURFACELOST || hr == DDERR_WRONGMODE || hr == DDERR_NOEXCLUSIVEMODE)
+         {
+            if (EnsureDirectDrawSurfaces())
+            {
+               srcSurf = PrepareDirectDrawScanlineSurface((AltSurface == 0 ? DD_CFB : DD_CFB16), &srcRect);
+               if (DD_BackBuffer) DD_BackBuffer->Blt(&rcWindow, srcSurf, &srcRect, DDBLT_WAIT, NULL);
+            }
+         }
 
-         if (DD_Primary->Flip(NULL, DDFLIP_WAIT) == DDERR_SURFACELOST)
-           DD_Primary->Restore();
+         if (DD_Primary && DD_Primary->Flip(NULL, DDFLIP_WAIT) == DDERR_SURFACELOST)
+            EnsureDirectDrawSurfaces();
 
          if (KitchenSync == 1 || (KitchenSyncPAL == 1 && totlines == 314))
          {
-            if (DD_BackBuffer->Blt(&rcWindow, srcSurf, &srcRect, DDBLT_WAIT, NULL) == DDERR_SURFACELOST)
-              DD_Primary->Restore();
+            if (DD_BackBuffer && DD_BackBuffer->Blt(&rcWindow, srcSurf, &srcRect, DDBLT_WAIT, NULL) == DDERR_SURFACELOST)
+               EnsureDirectDrawSurfaces();
 
-            if (DD_Primary->Flip(NULL, DDFLIP_WAIT) == DDERR_SURFACELOST)
-              DD_Primary->Restore();
+            if (DD_Primary && DD_Primary->Flip(NULL, DDFLIP_WAIT) == DDERR_SURFACELOST)
+               EnsureDirectDrawSurfaces();
          }
       }
       else
@@ -535,11 +550,18 @@ void DrawScreen()
          {
             if (lpDD->WaitForVerticalBlank(DDWAITVB_BLOCKBEGIN, NULL) == DDERR_SURFACELOST)
             {
-               DD_Primary->Restore();
+               EnsureDirectDrawSurfaces();
             }
          }
-         if (DD_Primary->Blt(&rcWindow, srcSurf, &srcRect, DDBLT_WAIT, NULL) == DDERR_SURFACELOST)
-           DD_Primary->Restore();
+         HRESULT hr = DD_Primary->Blt(&rcWindow, srcSurf, &srcRect, DDBLT_WAIT, NULL);
+         if (hr == DDERR_SURFACELOST || hr == DDERR_WRONGMODE || hr == DDERR_NOEXCLUSIVEMODE)
+         {
+            if (EnsureDirectDrawSurfaces())
+            {
+               srcSurf = PrepareDirectDrawScanlineSurface((AltSurface == 0 ? DD_CFB : DD_CFB16), &srcRect);
+               if (DD_Primary) DD_Primary->Blt(&rcWindow, srcSurf, &srcRect, DDBLT_WAIT, NULL);
+            }
+         }
       }
    }
    else
@@ -548,11 +570,18 @@ void DrawScreen()
       {
          if (lpDD->WaitForVerticalBlank(DDWAITVB_BLOCKBEGIN, NULL) == DDERR_SURFACELOST)
          {
-            DD_Primary->Restore();
+            EnsureDirectDrawSurfaces();
          }
       }
-      if (DD_Primary->Blt(&rcWindow, srcSurf, &srcRect, DDBLT_WAIT, NULL) == DDERR_SURFACELOST)
-        DD_Primary->Restore();
+      HRESULT hr = DD_Primary->Blt(&rcWindow, srcSurf, &srcRect, DDBLT_WAIT, NULL);
+      if (hr == DDERR_SURFACELOST || hr == DDERR_WRONGMODE)
+      {
+         if (EnsureDirectDrawSurfaces())
+         {
+            srcSurf = PrepareDirectDrawScanlineSurface((AltSurface == 0 ? DD_CFB : DD_CFB16), &srcRect);
+            if (DD_Primary) DD_Primary->Blt(&rcWindow, srcSurf, &srcRect, DDBLT_WAIT, NULL);
+         }
+      }
    }
 }
 
@@ -821,27 +850,48 @@ LRESULT CALLBACK Main_Proc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
          else if (wParam==17) ctrlptr=false;
          break;
       case WM_MOUSEMOVE:
-         if (MouseInput && GUIOn2) MouseInput->Acquire();
+         if (MouseInput && GUIOn2 && IsActivated) MouseInput->Acquire();
          break;
       case WM_MOVE:
       case WM_SIZE:
-         if (FullScreen == 0 && SurfaceX != 0 && hMainWindow)
+         if (FullScreen == 0 && SurfaceX != 0 && hMainWindow && !IsIconic(hMainWindow))
             UpdateWinBlitRect(GetActiveHQMode());
          break;
       case WM_PAINT:
          ValidateRect(hWnd,NULL);
          break;
       case WM_ACTIVATE:
+         if (inVideoReinit)
+            break;
          if (LOWORD(wParam) != WA_INACTIVE)
          {
             IsActivated = 1;
+            if (IsIconic(hMainWindow))
+               ShowWindow(hMainWindow, SW_RESTORE);
             EnsureTimerPeriod();
+            if (GLActive)
+            {
+               if (FullScreen == 1)
+               {
+                  if (WinDisplayMode == 2 && !glChangedDisplayMode)
+                     ApplyOpenGLDisplayMode(WindowWidth, WindowHeight);
+                  int targetW = (WinDisplayMode == 2 && glChangedDisplayMode) ? (int)WindowWidth : GetSystemMetrics(SM_CXSCREEN);
+                  int targetH = (WinDisplayMode == 2 && glChangedDisplayMode) ? (int)WindowHeight : GetSystemMetrics(SM_CYSCREEN);
+                  MoveWindow(hMainWindow, 0, 0, targetW, targetH, TRUE);
+                  UpdateWinBlitRect(GetActiveHQMode());
+               }
+            }
+            else if (SurfaceX != 0)
+            {
+               EnsureDirectDrawSurfaces();
+            }
             if (FirstActivate == 0) initwinvideo();
             if (PauseFocusChange) EMUPause = 0;
             InputAcquire();
             if (FirstActivate == 1) FirstActivate = 0;
             if (FullScreen == 1) Clear2xSaIBuffer();
             CheckPriority();
+            CheckAlwaysOnTop();
             CheckScreenSaver();
          }
          if (LOWORD(wParam) == WA_INACTIVE)
@@ -856,10 +906,23 @@ LRESULT CALLBACK Main_Proc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
             InputDeAcquire();
             if (GUIOn || GUIOn2 || EMUPause) SetPriorityClass(GetCurrentProcess(), IDLE_PRIORITY_CLASS);
             CheckScreenSaver();
+            if (FullScreen == 1 && (GLActive || BorderlessFS))
+            {
+               if (GLActive && glChangedDisplayMode)
+                  RestoreOpenGLDisplayMode();
+               if (AlwaysOnTop == 1)
+                  SetWindowPos(hMainWindow, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+               if (!IsIconic(hMainWindow))
+                  ShowWindow(hMainWindow, SW_MINIMIZE);
+            }
          }
          break;
       case WM_SETFOCUS:
-         if (FullScreen == 0) ShowWindow(hMainWindow, SW_SHOWNORMAL);
+         if (!inVideoReinit)
+         {
+            if (FullScreen == 0) ShowWindow(hMainWindow, SW_SHOWNORMAL);
+            else if (IsIconic(hMainWindow)) ShowWindow(hMainWindow, SW_RESTORE);
+         }
          EnsureTimerPeriod();
          CheckPriority();
          CheckScreenSaver();
@@ -875,6 +938,15 @@ LRESULT CALLBACK Main_Proc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
    IsActivated = 0;
          if (GUIOn || GUIOn2 || EMUPause) SetPriorityClass(GetCurrentProcess(), IDLE_PRIORITY_CLASS);
          CheckScreenSaver();
+         if (!inVideoReinit && FullScreen == 1 && (GLActive || BorderlessFS))
+         {
+            if (GLActive && glChangedDisplayMode)
+               RestoreOpenGLDisplayMode();
+            if (AlwaysOnTop == 1)
+               SetWindowPos(hMainWindow, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            if (!IsIconic(hMainWindow))
+               ShowWindow(hMainWindow, SW_MINIMIZE);
+         }
          break;
       case WM_DESTROY:
          break;
@@ -1779,9 +1851,43 @@ static BOOL LoadOpenGLProcs()
            pglClear && pglColor4f && pglGetString);
 }
 
+static void RestoreOpenGLDisplayMode()
+{
+   if (glChangedDisplayMode)
+   {
+      ChangeDisplaySettingsA(NULL, 0);
+      glChangedDisplayMode = FALSE;
+   }
+}
+
+static BOOL ApplyOpenGLDisplayMode(DWORD width, DWORD height)
+{
+   DEVMODEA dm;
+   memset(&dm, 0, sizeof(dm));
+   dm.dmSize = sizeof(dm);
+   dm.dmPelsWidth = width;
+   dm.dmPelsHeight = height;
+   dm.dmBitsPerPel = 32;
+   dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL;
+   if (ChangeDisplaySettingsA(&dm, CDS_FULLSCREEN) == DISP_CHANGE_SUCCESSFUL)
+   {
+      glChangedDisplayMode = TRUE;
+      return TRUE;
+   }
+   dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
+   if (ChangeDisplaySettingsA(&dm, CDS_FULLSCREEN) == DISP_CHANGE_SUCCESSFUL)
+   {
+      glChangedDisplayMode = TRUE;
+      return TRUE;
+   }
+   glChangedDisplayMode = FALSE;
+   return FALSE;
+}
+
 static void ReleaseOpenGL()
 {
    GLActive = FALSE;
+   RestoreOpenGLDisplayMode();
 
    if (hGLDC && hGLRC)
    {
@@ -1893,12 +1999,22 @@ static BOOL InitOpenGL(DWORD HQMode)
    {
       int scrW = GetSystemMetrics(SM_CXSCREEN);
       int scrH = GetSystemMetrics(SM_CYSCREEN);
-      BorderlessFS = 1;
-      MoveWindow(hMainWindow, 0, 0, scrW, scrH, TRUE);
+      if (WinDisplayMode == 2 && ApplyOpenGLDisplayMode(WindowWidth, WindowHeight))
+      {
+         BorderlessFS = 0;
+         MoveWindow(hMainWindow, 0, 0, WindowWidth, WindowHeight, TRUE);
+      }
+      else
+      {
+         BorderlessFS = 1;
+         MoveWindow(hMainWindow, 0, 0, scrW, scrH, TRUE);
+      }
+      CheckAlwaysOnTop();
    }
    else
    {
       BorderlessFS = 0;
+      CheckAlwaysOnTop();
    }
 
    RECT rcClient;
@@ -2016,6 +2132,9 @@ static BOOL InitOpenGL(DWORD HQMode)
 static void RenderOpenGLScreen()
 {
    if (!GLActive || !hGLWnd || !hGLDC || !hGLRC || !glSurfBuf)
+      return;
+
+   if (IsIconic(hMainWindow) || (FullScreen == 1 && !IsActivated))
       return;
 
    RECT rcClient;
@@ -2193,7 +2312,7 @@ static void RenderOpenGLScreen()
    SwapBuffers(hGLDC);
 }
 
-int InitDirectDraw()
+static int InitDirectDrawInternal()
 {
    DDSURFACEDESC2 ddsd2;
    DDPIXELFORMAT format;
@@ -2233,9 +2352,11 @@ int InitDirectDraw()
 
    ReleaseDirectDraw();
 
-   BorderlessFS = 0;
-   FullScreen=GUIWFVID[cvidmode];
-   DSMode=GUIDSMODE[cvidmode];
+   FullScreen = (WinDisplayMode != 0) ? 1 : 0;
+   BorderlessFS = (WinDisplayMode == 1) ? 1 : 0;
+   DSMode = GUIDSMODE[cvidmode];
+   if (FullScreen == 1 && DMode == 1)
+      DSMode = 1;
 
    DWORD HQMode=0;
 
@@ -2261,34 +2382,43 @@ int InitDirectDraw()
 
    if (FullScreen == 1)
    {
-      if (lpDD->SetCooperativeLevel(hMainWindow, DDSCL_FULLSCREEN | DDSCL_EXCLUSIVE | DDSCL_ALLOWREBOOT) != DD_OK)
+      if (BorderlessFS == 0)
       {
-         BorderlessFS = 1;
-      }
-      else
-      {
-         HRESULT dmodeRes = DDERR_GENERIC;
-         if (Refresh != 0)
-         {
-            dmodeRes = lpDD->SetDisplayMode(WindowWidth, WindowHeight, 16, Refresh, 0);
-            if (dmodeRes != DD_OK)
-               dmodeRes = lpDD->SetDisplayMode(WindowWidth, WindowHeight, 32, Refresh, 0);
-         }
-         if (dmodeRes != DD_OK)
-         {
-            dmodeRes = lpDD->SetDisplayMode(WindowWidth, WindowHeight, 16, 0, 0);
-            if (dmodeRes != DD_OK)
-               dmodeRes = lpDD->SetDisplayMode(WindowWidth, WindowHeight, 32, 0, 0);
-            if (dmodeRes == DD_OK)
-            {
-               KitchenSync = 0;
-               KitchenSyncPAL = 0;
-               Refresh = 0;
-            }
-         }
-         if (dmodeRes != DD_OK)
+         if (lpDD->SetCooperativeLevel(hMainWindow, DDSCL_FULLSCREEN | DDSCL_EXCLUSIVE | DDSCL_ALLOWREBOOT) != DD_OK)
          {
             BorderlessFS = 1;
+         }
+         else
+         {
+            HDC deskDC = GetDC(NULL);
+            DWORD deskBpp = deskDC ? (DWORD)GetDeviceCaps(deskDC, BITSPIXEL) : 32;
+            if (deskDC) ReleaseDC(NULL, deskDC);
+            DWORD primaryBpp = (deskBpp >= 24) ? 32 : 16;
+            DWORD secondaryBpp = (primaryBpp == 32) ? 16 : 32;
+
+            HRESULT dmodeRes = DDERR_GENERIC;
+            if (Refresh != 0)
+            {
+               dmodeRes = lpDD->SetDisplayMode(WindowWidth, WindowHeight, primaryBpp, Refresh, 0);
+               if (dmodeRes != DD_OK)
+                  dmodeRes = lpDD->SetDisplayMode(WindowWidth, WindowHeight, secondaryBpp, Refresh, 0);
+            }
+            if (dmodeRes != DD_OK)
+            {
+               dmodeRes = lpDD->SetDisplayMode(WindowWidth, WindowHeight, primaryBpp, 0, 0);
+               if (dmodeRes != DD_OK)
+                  dmodeRes = lpDD->SetDisplayMode(WindowWidth, WindowHeight, secondaryBpp, 0, 0);
+               if (dmodeRes == DD_OK)
+               {
+                  KitchenSync = 0;
+                  KitchenSyncPAL = 0;
+                  Refresh = 0;
+               }
+            }
+            if (dmodeRes != DD_OK)
+            {
+               BorderlessFS = 1;
+            }
          }
       }
 
@@ -2450,6 +2580,15 @@ int InitDirectDraw()
    return TRUE;
 }
 
+int InitDirectDraw()
+{
+   BOOL prevReinit = inVideoReinit;
+   inVideoReinit = TRUE;
+   int res = InitDirectDrawInternal();
+   inVideoReinit = prevReinit;
+   return res;
+}
+
 BYTE* SurfBuf;
 DDSURFACEDESC2 ddsd;
 
@@ -2480,11 +2619,23 @@ DWORD LockSurface()
       }
       else
       {
-        if (hRes == DDERR_SURFACELOST)
+        if (hRes == DDERR_SURFACELOST || hRes == DDERR_WRONGMODE || hRes == DDERR_NOEXCLUSIVEMODE)
         {
-          DD_Primary->Restore();
-          DD_CFB->Restore();
-          Clear2xSaIBuffer();
+          if (EnsureDirectDrawSurfaces())
+          {
+            Clear2xSaIBuffer();
+            if (AltSurface == 0 && DD_CFB != NULL)
+            {
+               memset(&ddsd, 0, sizeof(ddsd));
+               ddsd.dwSize = sizeof(ddsd);
+               ddsd.dwFlags = DDSD_LPSURFACE | DDSD_PITCH;
+               if (DD_CFB->Lock(NULL, &ddsd, DDLOCK_WAIT, NULL) == DD_OK)
+               {
+                  SurfBuf = (BYTE*)ddsd.lpSurface;
+                  return ddsd.lPitch;
+               }
+            }
+          }
         }
         return(0);
       }
@@ -2676,6 +2827,36 @@ static IDirectDrawSurface7 *PrepareDirectDrawScanlineSurface(IDirectDrawSurface7
    return DD_ScanSurf;
 }
 
+static BOOL EnsureDirectDrawSurfaces()
+{
+   if (GLActive)
+      return TRUE;
+   if (!lpDD || !DD_Primary)
+      return FALSE;
+
+   if (DD_Primary->IsLost() == DD_OK &&
+       (!DD_CFB || DD_CFB->IsLost() == DD_OK) &&
+       (!DD_CFB16 || DD_CFB16->IsLost() == DD_OK) &&
+       (!DD_ScanSurf || DD_ScanSurf->IsLost() == DD_OK))
+   {
+      return TRUE;
+   }
+
+   lpDD->RestoreAllSurfaces();
+   if (DD_Primary->IsLost() == DD_OK &&
+       (!DD_CFB || DD_CFB->IsLost() == DD_OK) &&
+       (!DD_CFB16 || DD_CFB16->IsLost() == DD_OK) &&
+       (!DD_ScanSurf || DD_ScanSurf->IsLost() == DD_OK))
+   {
+      return TRUE;
+   }
+
+   if (!InitDirectDraw())
+      return FALSE;
+   Clear2xSaIBuffer();
+   return TRUE;
+}
+
 extern "C" {
 
 void WinUpdateDevices();
@@ -2824,7 +3005,7 @@ void initwinvideo(void)
 
    if (FirstActivate && NTSCFilter) NTSCFilterInit();
 
-   if (cvidmode >= 122 && cvidmode <= 126)
+   if (cvidmode == 31)
    {
      SetHiresOpt();
    }
@@ -2836,9 +3017,12 @@ void initwinvideo(void)
      if ((GUIHQ4X[cvidmode] != 0) && (hqFilterlevel == 4)) HQMode=4;
    }
 
-   if ((CurMode!=cvidmode) || (prevHQMode!=HQMode) || (prevNTSCMode!=NTSCFilter) || (changeRes))
+   static DWORD prevWinDisplayMode = ~0u;
+
+   if ((CurMode!=cvidmode) || (prevWinDisplayMode!=WinDisplayMode) || (prevHQMode!=HQMode) || (prevNTSCMode!=NTSCFilter) || (changeRes))
    {
       CurMode=cvidmode;
+      prevWinDisplayMode=WinDisplayMode;
       prevHQMode=HQMode;
       prevNTSCMode=NTSCFilter;
       changeRes = 0;
@@ -2847,123 +3031,57 @@ void initwinvideo(void)
       SurfaceY=240;
       X=0;
       Y=0;
-      FullScreen=GUIWFVID[cvidmode];
+      FullScreen = (WinDisplayMode != 0) ? 1 : 0;
+      BorderlessFS = (WinDisplayMode == 1) ? 1 : 0;
       DMode=GUIDSIZE[cvidmode];
       SMode=GUISMODE[cvidmode];
       DSMode=GUIDSMODE[cvidmode];
+      if (FullScreen == 1 && DMode == 1)
+         DSMode = 1;
       NTSCMode=GUINTVID[cvidmode];
 
-      if (cvidmode >= 38 && cvidmode <= 121)
+      static const WORD WinResTable[31][2] = {
+         {256, 224},   // 0
+         {512, 448},   // 1
+         {640, 480},   // 2
+         {768, 672},   // 3
+         {800, 600},   // 4
+         {1024, 600},  // 5
+         {1024, 768},  // 6
+         {1024, 896},  // 7
+         {1152, 864},  // 8
+         {1280, 720},  // 9
+         {1280, 800},  // 10
+         {1280, 960},  // 11
+         {1280, 1024}, // 12
+         {1360, 768},  // 13
+         {1366, 768},  // 14
+         {1440, 900},  // 15
+         {1600, 900},  // 16
+         {1600, 1200}, // 17
+         {1680, 1050}, // 18
+         {1920, 1080}, // 19
+         {1920, 1200}, // 20
+         {2048, 1152}, // 21
+         {2560, 1080}, // 22
+         {2560, 1440}, // 23
+         {2560, 1600}, // 24
+         {3440, 1440}, // 25
+         {3840, 1080}, // 26
+         {3840, 1600}, // 27
+         {3840, 2160}, // 28
+         {5120, 1440}, // 29
+         {5120, 2160}  // 30
+      };
+      if (cvidmode < 31)
       {
-         static const WORD WinWidePresets[][2] = {
-            {1280, 720},  // 38..41
-            {1280, 800},  // 42..45
-            {1366, 768},  // 46..49
-            {1440, 900},  // 50..53
-            {1600, 900},  // 54..57
-            {1680, 1050}, // 58..61
-            {1920, 1080}, // 62..65
-            {1920, 1200}, // 66..69
-            {2560, 1440}, // 70..73
-            {3840, 2160}, // 74..77
-            {1024, 600},  // 78..81
-            {1152, 864},  // 82..85
-            {1360, 768},  // 86..89
-            {2048, 1152}, // 90..93
-            {2560, 1080}, // 94..97
-            {2560, 1600}, // 98..101
-            {3440, 1440}, // 102..105
-            {3840, 1600}, // 106..109
-            {3840, 1080}, // 110..113
-            {5120, 1440}, // 114..117
-            {5120, 2160}, // 118..121
-         };
-         unsigned idx = (cvidmode - 38) >> 2;
-         WindowWidth = WinWidePresets[idx][0];
-         WindowHeight = WinWidePresets[idx][1];
+         WindowWidth = WinResTable[cvidmode][0];
+         WindowHeight = WinResTable[cvidmode][1];
       }
-      else if (cvidmode >= 122 && cvidmode <= 126)
+      else
       {
-         WindowWidth=CustomResX;
-         WindowHeight=CustomResY;
-      }
-      else switch (cvidmode)
-      {
-      case 0:
-         WindowWidth=256;
-         WindowHeight=224;
-         break;
-      case 1:
-         WindowWidth=640;
-         WindowHeight=480;
-         break;
-      case 2:
-      case 3:
-         WindowWidth=512;
-         WindowHeight=448;
-         break;
-      case 4:
-      case 5:
-      case 6:
-      case 7:
-      case 8:
-         WindowWidth=640;
-         WindowHeight=480;
-         break;
-      case 9:
-      case 10:
-         WindowWidth=768;
-         WindowHeight=672;
-         break;
-      case 11:
-      case 12:
-      case 13:
-      case 14:
-      case 15:
-         WindowWidth=800;
-         WindowHeight=600;
-         break;
-      case 16:
-      case 17:
-      case 18:
-      case 19:
-      case 20:
-         WindowWidth=1024;
-         WindowHeight=768;
-         break;
-      case 21:
-      case 22:
-         WindowWidth=1024;
-         WindowHeight=896;
-         break;
-      case 23:
-      case 24:
-      case 25:
-      case 26:
-      case 27:
-         WindowWidth=1280;
-         WindowHeight=960;
-         break;
-      case 28:
-      case 29:
-      case 30:
-      case 31:
-      case 32:
-         WindowWidth=1280;
-         WindowHeight=1024;
-         break;
-      case 33:
-      case 34:
-      case 35:
-      case 36:
-      case 37:
-         WindowWidth=1600;
-         WindowHeight=1200;
-         break;
-      default:
-         WindowWidth=256;
-         WindowHeight=224;
-         break;
+         WindowWidth = CustomResX;
+         WindowHeight = CustomResY;
       }
 
       if (DMode == 1)
@@ -2983,7 +3101,7 @@ void initwinvideo(void)
       }
       else
       {
-        if ((SMode == 0) && (FullScreen == 1))
+        if ((SMode == 0) && (FullScreen == 1) && (WinDisplayMode == 2) && !UseOpenGLWin)
           SurfaceX=320;
         else
           SurfaceX=256;
@@ -3023,6 +3141,8 @@ void initwinvideo(void)
 
    if (!FirstVid)
    {
+      BOOL prevReinit = inVideoReinit;
+      inVideoReinit = TRUE;
       if (X<0)X=0;
       if (X>(int)(GetSystemMetrics(SM_CXSCREEN) - WindowWidth)) X=(GetSystemMetrics(SM_CXSCREEN) - WindowWidth);
       if (Y<0)Y=0;
@@ -3046,6 +3166,7 @@ void initwinvideo(void)
       GetMenu(hMainWindow) != NULL, GetWindowLong(hMainWindow, GWL_EXSTYLE));
 
       UpdateWinBlitRect(HQMode);
+      inVideoReinit = prevReinit;
    }
    else
    {

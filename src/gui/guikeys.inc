@@ -1374,8 +1374,8 @@ GUIVideoKeys:
   xor eax,eax
   mov al,[cvidmode]
 %ifdef __WIN32__
-  cmp byte[GUIWFVID+eax],0
-  je near .notriplebuffer
+  cmp byte[WinDisplayMode],2
+  jne near .notriplebuffer
   xor byte[TripleBufferWin],1
   pushad
   call initDirectDraw

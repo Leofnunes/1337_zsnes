@@ -392,9 +392,9 @@ void GUIRestoreVars()
   CheckValueBounds(&Palette0, 0, 1, 1, UB);
 #endif
 #ifdef __WIN32__
-  CheckValueBounds(&cvidmode, 0, 126, 2, UB);
-  CheckValueBounds(&PrevWinMode, 0, 126, 2, UB);
-  CheckValueBounds(&PrevFSMode, 0, 126, 6, UB);
+  CheckValueBounds(&cvidmode, 0, 31, 2, UB);
+  CheckValueBounds(&PrevWinMode, 0, 31, 2, UB);
+  CheckValueBounds(&PrevFSMode, 0, 31, 2, UB);
 #endif
 #ifdef __UNIXSDL__
 #ifdef __OPENGL__
@@ -457,6 +457,8 @@ void GUIRestoreVars()
   CheckValueBounds(&KitchenSyncPAL, 0, 1, 0, UB);
   CheckValueBounds(&UseOpenGLWin, 0, 1, 0, UB);
   CheckValueBounds(&GLBilinear, 0, 1, 1, UB);
+  CheckValueBounds(&WinDisplayMode, 0, 2, 0, UB);
+  CheckValueBounds(&PrevFSDisplayMode, 1, 2, 1, UB);
 #endif
   CheckValueBounds(&Keep4_3Ratio, 0, 4, 1, UB);
 #ifdef __MSDOS__

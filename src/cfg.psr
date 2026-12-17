@@ -144,39 +144,20 @@ Palette0 db 0
 
 @
 #ifdef __WIN32__
-@ Video Mode [0..126]
-@   0 = 256x224      R WIN     1 = 256x224        R FULL
-@   2 = 512x448      R WIN     3 = 512x448       DR WIN
-@   4 = 640x480      S WIN     5 = 640x480       DS WIN
-@   6 = 640x480     DR FULL    7 = 640x480       DS FULL
-@   8 = 640x480      S FULL    9 = 768x672        R WIN
-@  10 = 768x672     DR WIN    11 = 800x600        S WIN
-@  12 = 800x600     DS WIN    13 = 800x600        S FULL
-@  14 = 800x600     DR FULL   15 = 800x600       DS FULL
-@  16 = 1024x768     S WIN    17 = 1024x768      DS WIN
-@  18 = 1024x768     S FULL   19 = 1024x768      DR FULL
-@  20 = 1024x768    DS FULL   21 = 1024x896       R WIN
-@  22 = 1024x896    DR WIN    23 = 1280x960       S WIN
-@  24 = 1280x960    DS WIN    25 = 1280x960       S FULL
-@  26 = 1280x960    DR FULL   27 = 1280x960      DS FULL
-@  28 = 1280x1024    S WIN    29 = 1280x1024     DS WIN
-@  30 = 1280x1024    S FULL   31 = 1280x1024     DR FULL
-@  32 = 1280x1024   DS FULL   33 = 1600x1200      S WIN
-@  34 = 1600x1200   DS WIN    35 = 1600x1200     DR FULL
-@  36 = 1600x1200   DS FULL   37 = 1600x1200      S FULL
-@  38..77  = 1280x720..3840x2160 (S/DS WIN/FULL)
-@  78..121 = 1024x600..5120x2160 Ultrawide (S/DS WIN/FULL)
-@ 122 = CUSTOM      D  WIN   123 = CUSTOM        DS FULL
-@ 124 = CUSTOM         WIN   125 = CUSTOM         S FULL
-@ 126 = CUSTOM      DR FULL
-@ You need to select one of the custom video modes and modify CustomResX/Y to
-@ properly use custom res support.
-@ WARNING: Custom resolutions are only valid if they are supported by your system!
-@ ZSNES will hang if an invalid fullscreen resolution is used.
+@ Video Resolution [0..31]
+@   0 = 256x224    1 = 512x448    2 = 640x480    3 = 768x672
+@   4 = 800x600    5 = 1024x600   6 = 1024x768   7 = 1024x896
+@   8 = 1152x864   9 = 1280x720  10 = 1280x800  11 = 1280x960
+@  12 = 1280x1024 13 = 1360x768  14 = 1366x768  15 = 1440x900
+@  16 = 1600x900  17 = 1600x1200 18 = 1680x1050 19 = 1920x1080
+@  20 = 1920x1200 21 = 2048x1152 22 = 2560x1080 23 = 2560x1440
+@  24 = 2560x1600 25 = 3440x1440 26 = 3840x1080 27 = 3840x1600
+@  28 = 3840x2160 29 = 5120x1440 30 = 5120x2160 31 = CUSTOM
+@ Select mode in WinDisplayMode (0 = Windowed, 1 = Borderless FS, 2 = Fullscreen)
 cvidmode db 2
 @ Last windowed & fullscreen modes (used when alt-tabbing)
 PrevWinMode db 2
-PrevFSMode db 6
+PrevFSMode db 2
 
 #elifdef __UNIXSDL__
 
@@ -384,6 +365,10 @@ KitchenSyncPAL db 0
 UseOpenGLWin db 0
 @ Use Bilinear Filtering in OpenGL Renderer (0 = Nearest, 1 = Bilinear)
 GLBilinear db 1
+@ Windows Display Mode (0 = Windowed, 1 = Borderless Fullscreen, 2 = Fullscreen)
+WinDisplayMode db 0
+@ Last Fullscreen Display Mode for Alt+Enter toggle (1 = Borderless FS, 2 = Fullscreen)
+PrevFSDisplayMode db 1
 %endif
 
 @

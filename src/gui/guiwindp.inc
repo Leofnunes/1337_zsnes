@@ -1917,7 +1917,12 @@ DisplayGUIVideo:
   jne near .notmodestab
   DrawGUIButton 5,128,30,164,41,GUIVideoTextA4,4,0,0        ; Mode Set Button
 
-%ifndef __MSDOS__                              ; Legend
+%ifdef __WIN32__
+  GUIDisplayTextY 5,130,50,GUIVideoTextD1
+  GUIDisplayButtonHoleTu 5,133,60,byte[WinDisplayMode],0,GUIVideoTextD2,0
+  GUIDisplayButtonHoleTu 5,133,71,byte[WinDisplayMode],1,GUIVideoTextD3,0
+  GUIDisplayButtonHoleTu 5,133,82,byte[WinDisplayMode],2,GUIVideoTextD4,0
+%elifndef __MSDOS__                              ; Legend
   GUIDisplayTextY 5,130,50,GUIVideoTextA1
   GUIDisplayText 5,130,58,GUIVideoTextA1a
   GUIDisplayText 5,130,66,GUIVideoTextA1b
@@ -1927,6 +1932,9 @@ DisplayGUIVideo:
 %ifdef __OPENGL__
   GUIDisplayText 5,130,98,GUIVideoTextA1f
 %endif
+%endif
+
+%ifndef __MSDOS__
 
   DrawGUIButton 5,180,115,216,126,GUIVideoTextA4,12,0,0        ; Custom Set Button
 
@@ -2170,10 +2178,8 @@ DisplayGUIVideo:
 %endif
 
 %ifdef __WIN32__
-  xor eax,eax                                     ; Triple Buffering
-  mov al,[cvidmode]
-  cmp byte[GUIWFVID+eax],0
-  je near .nocheckboxslw2
+  cmp byte[WinDisplayMode],2
+  jne near .nocheckboxslw2
   GUIDisplayCheckboxu 5,128,145,TripleBufferWin,GUIVideoTextB4b,0
 .nocheckboxslw2
 %endif
@@ -2336,6 +2342,10 @@ GUIVideoTextA3 db 'CURRENT:',0
 GUIVideoTextA4 db 'SET',0                ; set button
 
 %ifdef __WIN32__
+GUIVideoTextD1 db 'DISPLAY MODE:',0
+GUIVideoTextD2 db 'WINDOWED',0
+GUIVideoTextD3 db 'BORDERLESS FS',0
+GUIVideoTextD4 db 'FULLSCREEN',0
 GUIVideoTextR1 db 'VIDEO RENDERER:',0
 GUIVideoTextR2 db 'DIRECTDRAW 7',0
 GUIVideoTextR3 db 'OPENGL',0
