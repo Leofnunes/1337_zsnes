@@ -137,6 +137,7 @@ LPDIRECTDRAW7           lpDD = NULL;
 LPDIRECTDRAWSURFACE7    DD_Primary = NULL;
 LPDIRECTDRAWSURFACE7    DD_CFB = NULL;
 LPDIRECTDRAWSURFACE7    DD_CFB16 = NULL;
+LPDIRECTDRAWSURFACE7    DD_ScanSurf = NULL;
 LPDIRECTDRAWSURFACE7    DD_BackBuffer = NULL;
 LPDIRECTDRAWCLIPPER     lpDDClipper = NULL;
 RECT                    rcWindow;
@@ -224,6 +225,9 @@ static lpDirectSoundCreate8 pDirectSoundCreate8;
 
 static void ReleaseOpenGL();
 static void RenderOpenGLScreen();
+static void UpdateWinBlitRect(DWORD HQMode);
+static DWORD GetActiveHQMode();
+static IDirectDrawSurface7 *PrepareDirectDrawScanlineSurface(IDirectDrawSurface7 *srcSurf, RECT *outSrcRect);
 
 typedef unsigned int ZGLenum;
 typedef int ZGLint;
@@ -256,6 +260,8 @@ typedef unsigned int ZGLbitfield;
 #define ZGL_QUADS              0x0007
 #define ZGL_PROJECTION         0x1701
 #define ZGL_MODELVIEW          0x1700
+#define ZGL_SRC_ALPHA          0x0302
+#define ZGL_ONE_MINUS_SRC_ALPHA 0x0303
 #define ZGL_VERSION            0x1F02
 #define ZGL_EXTENSIONS         0x1F03
 
@@ -285,6 +291,7 @@ typedef void (WINAPI *lpglVertex2f)(ZGLfloat, ZGLfloat);
 typedef void (WINAPI *lpglClearColor)(ZGLfloat, ZGLfloat, ZGLfloat, ZGLfloat);
 typedef void (WINAPI *lpglClear)(ZGLbitfield);
 typedef void (WINAPI *lpglColor4f)(ZGLfloat, ZGLfloat, ZGLfloat, ZGLfloat);
+typedef void (WINAPI *lpglBlendFunc)(ZGLenum, ZGLenum);
 typedef const unsigned char* (WINAPI *lpglGetString)(ZGLenum);
 
 static HMODULE hM_opengl32 = NULL;
@@ -300,6 +307,19 @@ static DWORD glUploadSwizzlePixels = 0;
 static ZGLuint glTexId = 0;
 static int glTexW = 0;
 static int glTexH = 0;
+static ZGLuint glScanTexId = 0;
+static int glScanTexH = 0;
+static int glScanVpH = 0;
+static int glScanNumLines = 0;
+static BYTE glScanMode = 0;
+static BYTE *scanAlphaBuf = NULL;
+static int scanAlphaCap = 0;
+static int scanCurveVpH = 0;
+static int scanCurveLines = 0;
+static BYTE scanCurveMode = 0;
+static int ddScanSurfW = 0;
+static int ddScanSurfH = 0;
+static int ddScanSurfBpp = 0;
 static int glClientW = 0;
 static int glClientH = 0;
 static BOOL glSupportsBGRA = FALSE;
@@ -333,6 +353,7 @@ static lpglVertex2f pglVertex2f = NULL;
 static lpglClearColor pglClearColor = NULL;
 static lpglClear pglClear = NULL;
 static lpglColor4f pglColor4f = NULL;
+static lpglBlendFunc pglBlendFunc = NULL;
 static lpglGetString pglGetString = NULL;
 
 extern "C" void FreeDirectX()
@@ -485,12 +506,15 @@ void DrawScreen()
    }
    BOOL useExclusive = (FullScreen == 1 && BorderlessFS == 0);
    IDirectDrawSurface7 *srcSurf = (AltSurface == 0 ? DD_CFB : DD_CFB16);
+   RECT srcRect = BlitArea;
+
+   srcSurf = PrepareDirectDrawScanlineSurface(srcSurf, &srcRect);
 
    if (useExclusive)
    {
       if (TripleBufferWin == 1 || KitchenSync == 1 || (KitchenSyncPAL == 1 && totlines == 314))
       {
-         if (DD_BackBuffer->Blt(&rcWindow, srcSurf, &BlitArea, DDBLT_WAIT, NULL) == DDERR_SURFACELOST)
+         if (DD_BackBuffer->Blt(&rcWindow, srcSurf, &srcRect, DDBLT_WAIT, NULL) == DDERR_SURFACELOST)
            DD_Primary->Restore();
 
          if (DD_Primary->Flip(NULL, DDFLIP_WAIT) == DDERR_SURFACELOST)
@@ -498,7 +522,7 @@ void DrawScreen()
 
          if (KitchenSync == 1 || (KitchenSyncPAL == 1 && totlines == 314))
          {
-            if (DD_BackBuffer->Blt(&rcWindow, srcSurf, &BlitArea, DDBLT_WAIT, NULL) == DDERR_SURFACELOST)
+            if (DD_BackBuffer->Blt(&rcWindow, srcSurf, &srcRect, DDBLT_WAIT, NULL) == DDERR_SURFACELOST)
               DD_Primary->Restore();
 
             if (DD_Primary->Flip(NULL, DDFLIP_WAIT) == DDERR_SURFACELOST)
@@ -514,7 +538,7 @@ void DrawScreen()
                DD_Primary->Restore();
             }
          }
-         if (DD_Primary->Blt(&rcWindow, srcSurf, &BlitArea, DDBLT_WAIT, NULL) == DDERR_SURFACELOST)
+         if (DD_Primary->Blt(&rcWindow, srcSurf, &srcRect, DDBLT_WAIT, NULL) == DDERR_SURFACELOST)
            DD_Primary->Restore();
       }
    }
@@ -527,7 +551,7 @@ void DrawScreen()
             DD_Primary->Restore();
          }
       }
-      if (DD_Primary->Blt(&rcWindow, srcSurf, &BlitArea, DDBLT_WAIT, NULL) == DDERR_SURFACELOST)
+      if (DD_Primary->Blt(&rcWindow, srcSurf, &srcRect, DDBLT_WAIT, NULL) == DDERR_SURFACELOST)
         DD_Primary->Restore();
    }
 }
@@ -800,6 +824,9 @@ LRESULT CALLBACK Main_Proc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
          if (MouseInput && GUIOn2) MouseInput->Acquire();
          break;
       case WM_MOVE:
+      case WM_SIZE:
+         if (FullScreen == 0 && SurfaceX != 0 && hMainWindow)
+            UpdateWinBlitRect(GetActiveHQMode());
          break;
       case WM_PAINT:
          ValidateRect(hWnd,NULL);
@@ -1299,6 +1326,25 @@ void ReleaseDirectSound()
 void ReleaseDirectDraw()
 {
    ReleaseOpenGL();
+   if (DD_ScanSurf)
+   {
+      DD_ScanSurf->Release();
+      DD_ScanSurf = NULL;
+   }
+   ddScanSurfW = 0;
+   ddScanSurfH = 0;
+   ddScanSurfBpp = 0;
+
+   if (scanAlphaBuf)
+   {
+      free(scanAlphaBuf);
+      scanAlphaBuf = NULL;
+   }
+   scanAlphaCap = 0;
+   scanCurveVpH = 0;
+   scanCurveLines = 0;
+   scanCurveMode = 0;
+
    if (DD_CFB)
    {
       DD_CFB->Release();
@@ -1568,7 +1614,7 @@ static void UpdateWinBlitRect(DWORD HQMode)
      if ((DSMode == 1) && (scanlines != 0))
      {
        int OldHeight = rcWindow.bottom - rcWindow.top;
-       if ((OldHeight % 240) == 0)
+       if (OldHeight == 480)
        {
          int NewHeight = (OldHeight/240)*resolutn;
          rcWindow.top += (OldHeight - NewHeight)/2;
@@ -1585,6 +1631,101 @@ static void UpdateWinBlitRect(DWORD HQMode)
 
    if (CheckTVRatioReq())
      KeepTVRatio();
+}
+
+extern "C" unsigned char MMXSupport;
+static DWORD GetActiveHQMode()
+{
+   if (MMXSupport == 0 || hqFilter == 0)
+      return 0;
+   if ((GUIHQ2X[cvidmode] != 0) && (hqFilterlevel == 2)) return 2;
+   if ((GUIHQ3X[cvidmode] != 0) && (hqFilterlevel == 3)) return 3;
+   if ((GUIHQ4X[cvidmode] != 0) && (hqFilterlevel == 4)) return 4;
+   return 0;
+}
+
+static double ScanlineDarkCoverage(double t0, double t1)
+{
+   double dt = t1 - t0;
+   if (dt <= 0.0) return 0.0;
+   int kStart = (int)floor(t0);
+   int kEnd = (int)ceil(t1);
+   double covered = 0.0;
+   for (int k = kStart; k < kEnd; k++)
+   {
+      double a = (double)k + 0.5;
+      double b = (double)k + 1.0;
+      double lo = (t0 > a) ? t0 : a;
+      double hi = (t1 < b) ? t1 : b;
+      if (hi > lo) covered += (hi - lo);
+   }
+   double frac = covered / dt;
+   if (frac < 0.0) frac = 0.0;
+   if (frac > 1.0) frac = 1.0;
+   return frac;
+}
+
+static BOOL UpdateScanlineCurve(int vpH, int numLines, BYTE scanMode)
+{
+   if (vpH <= 0 || numLines <= 0)
+      return FALSE;
+
+   if (scanAlphaBuf && scanCurveVpH == vpH && scanCurveLines == numLines && scanCurveMode == scanMode)
+      return TRUE;
+
+   if (scanAlphaCap < vpH)
+   {
+      BYTE *nb = (BYTE *)realloc(scanAlphaBuf, (size_t)vpH);
+      if (!nb) return FALSE;
+      scanAlphaBuf = nb;
+      scanAlphaCap = vpH;
+   }
+
+   int darkFactor = 0;
+   switch (scanMode)
+   {
+      case 1: darkFactor = 255; break; // Full
+      case 2: darkFactor = 64;  break; // 25%
+      case 3: darkFactor = 128; break; // 50%
+      default: darkFactor = 0;  break;
+   }
+
+   if (darkFactor == 0 || vpH < numLines * 2)
+   {
+      memset(scanAlphaBuf, 0, (size_t)vpH);
+   }
+   else
+   {
+      for (int y = 0; y < vpH; y++)
+      {
+         double t0 = (double)y * (double)numLines / (double)vpH;
+         double t1 = (double)(y + 1) * (double)numLines / (double)vpH;
+         double cov = ScanlineDarkCoverage(t0, t1);
+         int a = (int)(cov * (double)darkFactor + 0.5);
+         if (a < 0) a = 0;
+         if (a > 255) a = 255;
+         scanAlphaBuf[y] = (BYTE)a;
+      }
+   }
+
+   scanCurveVpH = vpH;
+   scanCurveLines = numLines;
+   scanCurveMode = scanMode;
+   return TRUE;
+}
+
+static BOOL ShouldUseViewportScanlines(DWORD HQMode)
+{
+   if (scanlines == 0 || HQMode != 0 || NTSCFilter != 0 || En2xSaI != 0)
+      return FALSE;
+   int vpH = rcWindow.bottom - rcWindow.top;
+   int srcH = BlitArea.bottom - BlitArea.top;
+   int numLines = (SurfaceX == 640 && SurfaceY == 480) ? 240 : (int)resolutn;
+   if (vpH < numLines * 2)
+      return FALSE;
+   if (GLActive)
+      return TRUE;
+   return (DMode == 1 && vpH != srcH);
 }
 
 static LRESULT CALLBACK GLChildProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -1627,6 +1768,7 @@ static BOOL LoadOpenGLProcs()
    pglClearColor     = (lpglClearColor)GetProcAddress(hM_opengl32, "glClearColor");
    pglClear          = (lpglClear)GetProcAddress(hM_opengl32, "glClear");
    pglColor4f        = (lpglColor4f)GetProcAddress(hM_opengl32, "glColor4f");
+   pglBlendFunc      = (lpglBlendFunc)GetProcAddress(hM_opengl32, "glBlendFunc");
    pglGetString      = (lpglGetString)GetProcAddress(hM_opengl32, "glGetString");
 
    return (pwglCreateContext && pwglMakeCurrent && pwglDeleteContext &&
@@ -1649,11 +1791,17 @@ static void ReleaseOpenGL()
          pglDeleteTextures(1, &glTexId);
          glTexId = 0;
       }
+      if (glScanTexId && pglDeleteTextures)
+      {
+         pglDeleteTextures(1, &glScanTexId);
+         glScanTexId = 0;
+      }
       if (pwglMakeCurrent) pwglMakeCurrent(NULL, NULL);
    }
    else
    {
       glTexId = 0;
+      glScanTexId = 0;
    }
 
    if (hGLRC && pwglDeleteContext)
@@ -1706,6 +1854,10 @@ static void ReleaseOpenGL()
    pwglSwapIntervalEXT = NULL;
    glTexW = 0;
    glTexH = 0;
+   glScanTexH = 0;
+   glScanVpH = 0;
+   glScanNumLines = 0;
+   glScanMode = 0;
    glClientW = 0;
    glClientH = 0;
    lastGLBilinear = 255;
@@ -1986,6 +2138,57 @@ static void RenderOpenGLScreen()
       pglTexCoord2f(uMax, vMax); pglVertex2f(1.0f, 1.0f);
       pglTexCoord2f(0.0f, vMax); pglVertex2f(0.0f, 1.0f);
    pglEnd();
+
+   if (pglBlendFunc && ShouldUseViewportScanlines(GetActiveHQMode()))
+   {
+      int numLines = (SurfaceX == 640 && SurfaceY == 480) ? 240 : (int)resolutn;
+      if (vpH >= numLines * 2)
+      {
+         if (glScanTexId == 0 || glScanVpH != vpH || glScanNumLines != numLines || glScanMode != scanlines)
+         {
+            if (UpdateScanlineCurve(vpH, numLines, scanlines))
+            {
+               int texH = NextPow2(vpH);
+               DWORD *texData = (DWORD *)calloc((size_t)texH, sizeof(DWORD));
+               if (texData)
+               {
+                  for (int y = 0; y < vpH; y++)
+                     texData[y] = ((DWORD)scanAlphaBuf[y] << 24);
+                  if (glScanTexId == 0)
+                     pglGenTextures(1, &glScanTexId);
+                  pglBindTexture(ZGL_TEXTURE_2D, glScanTexId);
+                  pglTexParameteri(ZGL_TEXTURE_2D, ZGL_TEXTURE_WRAP_S, glSupportsClampToEdge ? ZGL_CLAMP_TO_EDGE : ZGL_CLAMP);
+                  pglTexParameteri(ZGL_TEXTURE_2D, ZGL_TEXTURE_WRAP_T, glSupportsClampToEdge ? ZGL_CLAMP_TO_EDGE : ZGL_CLAMP);
+                  pglTexParameteri(ZGL_TEXTURE_2D, ZGL_TEXTURE_MIN_FILTER, ZGL_NEAREST);
+                  pglTexParameteri(ZGL_TEXTURE_2D, ZGL_TEXTURE_MAG_FILTER, ZGL_NEAREST);
+                  pglPixelStorei(ZGL_UNPACK_ALIGNMENT, 4);
+                  pglPixelStorei(ZGL_UNPACK_ROW_LENGTH, 0);
+                  pglTexImage2D(ZGL_TEXTURE_2D, 0, ZGL_RGBA, 1, texH, 0, ZGL_RGBA, ZGL_UNSIGNED_BYTE, texData);
+                  free(texData);
+                  glScanTexH = texH;
+                  glScanVpH = vpH;
+                  glScanNumLines = numLines;
+                  glScanMode = scanlines;
+               }
+            }
+         }
+         if (glScanTexId && glScanTexH > 0)
+         {
+            ZGLfloat svMax = (ZGLfloat)vpH / (ZGLfloat)glScanTexH;
+            pglBindTexture(ZGL_TEXTURE_2D, glScanTexId);
+            pglEnable(ZGL_BLEND);
+            pglBlendFunc(ZGL_SRC_ALPHA, ZGL_ONE_MINUS_SRC_ALPHA);
+            pglColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+            pglBegin(ZGL_QUADS);
+               pglTexCoord2f(0.0f, 0.0f);  pglVertex2f(0.0f, 0.0f);
+               pglTexCoord2f(1.0f, 0.0f);  pglVertex2f(1.0f, 0.0f);
+               pglTexCoord2f(1.0f, svMax); pglVertex2f(1.0f, 1.0f);
+               pglTexCoord2f(0.0f, svMax); pglVertex2f(0.0f, 1.0f);
+            pglEnd();
+            pglDisable(ZGL_BLEND);
+         }
+      }
+   }
 
    SwapBuffers(hGLDC);
 }
@@ -2329,6 +2532,148 @@ void UnlockSurface()
     DD_CFB->Unlock((struct tagRECT *)ddsd.lpSurface);
   else
     DD_CFB16->Unlock((struct tagRECT *)ddsd.lpSurface);
+}
+
+static IDirectDrawSurface7 *PrepareDirectDrawScanlineSurface(IDirectDrawSurface7 *srcSurf, RECT *outSrcRect)
+{
+   if (!srcSurf || !lpDD || !ShouldUseViewportScanlines(GetActiveHQMode()))
+      return srcSurf;
+
+   int vpH = rcWindow.bottom - rcWindow.top;
+   int srcH = BlitArea.bottom - BlitArea.top;
+   int srcW = BlitArea.right - BlitArea.left;
+   int numLines = (SurfaceX == 640 && SurfaceY == 480) ? 240 : (int)resolutn;
+   if (vpH <= 0 || srcH <= 0 || srcW <= 0 || vpH < numLines * 2)
+      return srcSurf;
+
+   if (DD_ScanSurf == NULL || ddScanSurfW != srcW || ddScanSurfH != vpH || ddScanSurfBpp != (int)BitDepth)
+   {
+      if (DD_ScanSurf)
+      {
+         DD_ScanSurf->Release();
+         DD_ScanSurf = NULL;
+      }
+      DDSURFACEDESC2 sd;
+      memset(&sd, 0, sizeof(sd));
+      sd.dwSize = sizeof(sd);
+      sd.dwFlags = DDSD_CAPS | DDSD_HEIGHT | DDSD_WIDTH;
+      sd.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_SYSTEMMEMORY;
+      sd.dwWidth = (DWORD)srcW;
+      sd.dwHeight = (DWORD)vpH;
+      if (lpDD->CreateSurface(&sd, &DD_ScanSurf, NULL) != DD_OK)
+      {
+         DD_ScanSurf = NULL;
+         return srcSurf;
+      }
+      ddScanSurfW = srcW;
+      ddScanSurfH = vpH;
+      ddScanSurfBpp = (int)BitDepth;
+   }
+
+   if (!UpdateScanlineCurve(vpH, numLines, scanlines))
+      return srcSurf;
+
+   DDSURFACEDESC2 srcDesc, dstDesc;
+   memset(&srcDesc, 0, sizeof(srcDesc));
+   srcDesc.dwSize = sizeof(srcDesc);
+   if (srcSurf->Lock(NULL, &srcDesc, DDLOCK_WAIT, NULL) != DD_OK)
+      return srcSurf;
+
+   memset(&dstDesc, 0, sizeof(dstDesc));
+   dstDesc.dwSize = sizeof(dstDesc);
+   if (DD_ScanSurf->Lock(NULL, &dstDesc, DDLOCK_WAIT, NULL) != DD_OK)
+   {
+      srcSurf->Unlock(NULL);
+      return srcSurf;
+   }
+
+   int srcBpp = (srcSurf == DD_CFB16) ? 16 : (int)BitDepth;
+   int dstBpp = (int)BitDepth;
+   int srcBppBytes = srcBpp >> 3;
+   int dstBppBytes = dstBpp >> 3;
+
+   for (int y = 0; y < vpH; y++)
+   {
+      int sy = (int)(((LONGLONG)y * srcH) / vpH);
+      if (sy >= srcH) sy = srcH - 1;
+      const BYTE *sRow = (const BYTE *)srcDesc.lpSurface + (BlitArea.top + sy) * srcDesc.lPitch + BlitArea.left * srcBppBytes;
+      BYTE *dRow = (BYTE *)dstDesc.lpSurface + y * dstDesc.lPitch;
+      DWORD scale = 256u - (DWORD)scanAlphaBuf[y];
+
+      if (scale == 0)
+      {
+         memset(dRow, 0, (size_t)srcW * (size_t)dstBppBytes);
+      }
+      else if (srcBpp == 32 && dstBpp == 32)
+      {
+         if (scale >= 256u)
+         {
+            memcpy(dRow, sRow, (size_t)srcW * 4u);
+         }
+         else
+         {
+            const DWORD *sp = (const DWORD *)sRow;
+            DWORD *dp = (DWORD *)dRow;
+            for (int x = 0; x < srcW; x++)
+            {
+               DWORD px = sp[x];
+               DWORD rb = ((px & 0x00FF00FFu) * scale) >> 8;
+               DWORD g  = ((px & 0x0000FF00u) * scale) >> 8;
+               dp[x] = (rb & 0x00FF00FFu) | (g & 0x0000FF00u);
+            }
+         }
+      }
+      else if (srcBpp == 16 && dstBpp == 16)
+      {
+         if (scale >= 256u)
+         {
+            memcpy(dRow, sRow, (size_t)srcW * 2u);
+         }
+         else
+         {
+            const WORD *sp = (const WORD *)sRow;
+            WORD *dp = (WORD *)dRow;
+            DWORD gMask = converta ? 0x03E0u : 0x07E0u;
+            DWORD rMask = converta ? 0x7C00u : 0xF800u;
+            for (int x = 0; x < srcW; x++)
+            {
+               DWORD px = sp[x];
+               DWORD r = (((px & rMask) * scale) >> 8) & rMask;
+               DWORD g = (((px & gMask) * scale) >> 8) & gMask;
+               DWORD b = (((px & 0x001Fu) * scale) >> 8) & 0x001Fu;
+               dp[x] = (WORD)(r | g | b);
+            }
+         }
+      }
+      else if (srcBpp == 16 && dstBpp == 32)
+      {
+         const WORD *sp = (const WORD *)sRow;
+         DWORD *dp = (DWORD *)dRow;
+         for (int x = 0; x < srcW; x++)
+         {
+            DWORD px = sp[x];
+            DWORD c32 = converta
+               ? (((px & 0x7C00u) << 9) | ((px & 0x03E0u) << 6) | ((px & 0x001Fu) << 3))
+               : (((px & 0xF800u) << 8) | ((px & 0x07E0u) << 5) | ((px & 0x001Fu) << 3));
+            if (scale < 256u)
+            {
+               DWORD rb = ((c32 & 0x00FF00FFu) * scale) >> 8;
+               DWORD g  = ((c32 & 0x0000FF00u) * scale) >> 8;
+               c32 = (rb & 0x00FF00FFu) | (g & 0x0000FF00u);
+            }
+            dp[x] = c32;
+         }
+      }
+   }
+
+   DD_ScanSurf->Unlock(NULL);
+   srcSurf->Unlock(NULL);
+
+   outSrcRect->left = 0;
+   outSrcRect->top = 0;
+   outSrcRect->right = srcW;
+   outSrcRect->bottom = vpH;
+   return DD_ScanSurf;
 }
 
 extern "C" {
@@ -3350,6 +3695,10 @@ void drawscreenwin(void)
       clear_display();
    }
 
+   BYTE savedScanlines = scanlines;
+   if (ShouldUseViewportScanlines(HQMode))
+      scanlines = 0;
+
    if (!HQMode)
    {
      if (SurfaceX == 256 && SurfaceY == 240)
@@ -3593,6 +3942,7 @@ void drawscreenwin(void)
      }
    }
    UnlockSurface();
+   scanlines = savedScanlines;
    DrawScreen();
 }
 

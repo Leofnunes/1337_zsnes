@@ -1943,16 +1943,6 @@ DisplayGUIVideo:
   GUIOuttextwin2d 5,199,133,GUICustomY,4
 %endif
 
-%ifdef __WIN32__
-  GUIDisplayTextY 5,130,149,GUIVideoTextR1
-  GUIDisplayButtonHoleTu 5,133,157,byte[UseOpenGLWin],0,GUIVideoTextR2,0
-  GUIDisplayButtonHoleTu 5,133,168,byte[UseOpenGLWin],1,GUIVideoTextR3,0
-  cmp byte[UseOpenGLWin],1
-  jne .noglbilinear
-  GUIDisplayCheckboxu 5,133,179,GLBilinear,GUIVideoTextR4,0
-.noglbilinear
-%endif
-
   GUIDisplayBBoxS 5,5,26,115,189,167           ; Video Modes Box
   DrawSlideBarWin 5,117,34,[GUIcurrentvideoviewloc],[NumVideoModes],20,148,GUIVStA
   cmp byte[GUICHold],5                        ; Scrollbar
@@ -2241,6 +2231,26 @@ DisplayGUIVideo:
 
 .notfilterstab
 
+%ifdef __WIN32__
+  cmp dword[GUIVideoTabs],3                       ; Render tab
+  jne near .notrendertab
+
+  GUIDisplayTextY 5,13,32,GUIVideoTextR1
+  GUIDisplayButtonHoleTu 5,18,45,byte[UseOpenGLWin],0,GUIVideoTextR2,0
+  GUIDisplayButtonHoleTu 5,18,57,byte[UseOpenGLWin],1,GUIVideoTextR3,0
+  cmp byte[UseOpenGLWin],1
+  jne .noglopts
+  GUIDisplayTextY 5,13,80,GUIVideoTextR5
+  GUIDisplayCheckboxu 5,18,90,GLBilinear,GUIVideoTextR4,0
+  GUIDisplayText 5,18,112,GUIVideoTextR6
+  GUIDisplayText 5,18,121,GUIVideoTextR7
+.noglopts
+  GUIDisplayTextY 5,13,142,GUIVideoTextR8
+  GUIDisplayText 5,18,152,GUIVideoTextR9
+  GUIDisplayText 5,18,161,GUIVideoTextR10
+.notrendertab
+%endif
+
   cmp dword[GUIVntscTab],1                        ; NTSC Tab
   jne near .notntsctab
 
@@ -2293,9 +2303,16 @@ DisplayGUIVideo:
   ret
 
 SECTION .data
+%ifdef __WIN32__
+GUIVideoTabs dd 1,3
+  db 'MODES',0
+  db 'FILTERS',0
+  db 'RENDER',0
+%else
 GUIVideoTabs dd 1,2
   db 'MODES',0
   db 'FILTERS',0
+%endif
 GUIVntscTab dd 0,2
   db 'NTSC',0
   db 'ADV NTSC',0
@@ -2319,10 +2336,16 @@ GUIVideoTextA3 db 'CURRENT:',0
 GUIVideoTextA4 db 'SET',0                ; set button
 
 %ifdef __WIN32__
-GUIVideoTextR1 db 'RENDERER:',0
+GUIVideoTextR1 db 'VIDEO RENDERER:',0
 GUIVideoTextR2 db 'DIRECTDRAW 7',0
 GUIVideoTextR3 db 'OPENGL',0
-GUIVideoTextR4 db 'GL BILINEAR',0
+GUIVideoTextR4 db 'BILINEAR FILTER',0
+GUIVideoTextR5 db 'OPENGL OPTIONS:',0
+GUIVideoTextR6 db 'USES BORDERLESS FULLSCREEN',0
+GUIVideoTextR7 db 'WITH HARDWARE SCALING',0
+GUIVideoTextR8 db 'SCANLINES:',0
+GUIVideoTextR9 db 'VIEWPORT-ALIGNED AT ALL',0
+GUIVideoTextR10 db 'WINDOWED & FULLSCREEN SIZES',0
 %endif
 
 GUIVideoTextB1 db 'VIDEO FILTERS:',0     ; Filters.Exclusive

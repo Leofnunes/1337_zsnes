@@ -2291,10 +2291,18 @@ DisplayGUIVideoClick2:
 DisplayGUIVideoClick:
   GUIPTabClick 0,39,1,GUIVideoTabs,GUIVntscTab
   GUIPTabClick 40,91,2,GUIVideoTabs,GUIVntscTab
+%ifdef __WIN32__
+  GUIPTabClick 92,137,3,GUIVideoTabs,GUIVntscTab
+  cmp byte[NTSCFilter],1
+  jne .nontscf
+  GUIPTabClick 138,171,1,GUIVntscTab,GUIVideoTabs
+  GUIPTabClick 172,229,2,GUIVntscTab,GUIVideoTabs
+%else
   cmp byte[NTSCFilter],1
   jne .nontscf
   GUIPTabClick 92,125,1,GUIVntscTab,GUIVideoTabs
   GUIPTabClick 126,184,2,GUIVntscTab,GUIVideoTabs
+%endif
 .nontscf
 
   cmp dword[GUIVideoTabs],1  ; modes
@@ -2315,31 +2323,6 @@ DisplayGUIVideoClick:
 
   GUITextBoxInputNach 130,130,178,140,12,5,SetCustomXY
   GUITextBoxInputNach 191,130,239,140,13,5,SetCustomXY
-%endif
-
-%ifdef __WIN32__
-  GUIClickArea 134,158,225,165,.noddclick
-  cmp byte[UseOpenGLWin],0
-  je .noddclick
-  mov byte[UseOpenGLWin],0
-  pushad
-  call initDirectDraw
-  call Clear2xSaIBuffer
-  popad
-.noddclick
-  GUIClickArea 134,169,205,176,.noglclick
-  cmp byte[UseOpenGLWin],1
-  je .noglclick
-  mov byte[UseOpenGLWin],1
-  pushad
-  call initDirectDraw
-  call Clear2xSaIBuffer
-  popad
-.noglclick
-  cmp byte[UseOpenGLWin],1
-  jne .noglbilinearclick
-  GUIClickCButton 133,179,byte[GLBilinear]
-.noglbilinearclick
 %endif
 
 .notmodestab
@@ -2540,6 +2523,35 @@ DisplayGUIVideoClick:
 %endif
 
 .notfilterstab
+
+%ifdef __WIN32__
+  cmp dword[GUIVideoTabs],3               ; Render tab
+  jne near .notrendertab
+
+  GUIClickArea 19,46,120,53,.noddclick
+  cmp byte[UseOpenGLWin],0
+  je .noddclick
+  mov byte[UseOpenGLWin],0
+  pushad
+  call initDirectDraw
+  call Clear2xSaIBuffer
+  popad
+.noddclick
+  GUIClickArea 19,58,100,65,.noglclick
+  cmp byte[UseOpenGLWin],1
+  je .noglclick
+  mov byte[UseOpenGLWin],1
+  pushad
+  call initDirectDraw
+  call Clear2xSaIBuffer
+  popad
+.noglclick
+  cmp byte[UseOpenGLWin],1
+  jne .noglbilinearclick
+  GUIClickCButton 18,90,byte[GLBilinear]
+.noglbilinearclick
+.notrendertab
+%endif
 
   cmp dword[GUIVntscTab],1  ; NTSC Tab
   jne near .notntsctab
