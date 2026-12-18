@@ -1708,7 +1708,7 @@ static void UpdateWinBlitRect(DWORD HQMode)
 extern "C" unsigned char MMXSupport;
 static DWORD GetActiveHQMode()
 {
-   if (MMXSupport == 0 || hqFilter == 0)
+   if (MMXSupport == 0 || hqFilter == 0 || !WinAllowFilters)
       return 0;
    if ((GUIHQ2X[cvidmode] != 0) && (hqFilterlevel == 2)) return 2;
    if ((GUIHQ3X[cvidmode] != 0) && (hqFilterlevel == 3)) return 3;
@@ -2360,7 +2360,7 @@ static int InitDirectDrawInternal()
 
    DWORD HQMode=0;
 
-   if ( hqFilter != 0 )
+   if ( hqFilter != 0 && WinAllowFilters )
    {
      if ((GUIHQ2X[cvidmode] != 0) && (hqFilterlevel == 2)) HQMode=2;
      if ((GUIHQ3X[cvidmode] != 0) && (hqFilterlevel == 3)) HQMode=3;
@@ -3010,7 +3010,7 @@ void initwinvideo(void)
      SetHiresOpt();
    }
 
-   if ( hqFilter != 0 )
+   if ( hqFilter != 0 && WinAllowFilters )
    {
      if ((GUIHQ2X[cvidmode] != 0) && (hqFilterlevel == 2)) HQMode=2;
      if ((GUIHQ3X[cvidmode] != 0) && (hqFilterlevel == 3)) HQMode=3;
@@ -3018,11 +3018,13 @@ void initwinvideo(void)
    }
 
    static DWORD prevWinDisplayMode = ~0u;
+   static DWORD prevAllowFilters = ~0u;
 
-   if ((CurMode!=cvidmode) || (prevWinDisplayMode!=WinDisplayMode) || (prevHQMode!=HQMode) || (prevNTSCMode!=NTSCFilter) || (changeRes))
+   if ((CurMode!=cvidmode) || (prevWinDisplayMode!=WinDisplayMode) || (prevAllowFilters!=WinAllowFilters) || (prevHQMode!=HQMode) || (prevNTSCMode!=NTSCFilter) || (changeRes))
    {
       CurMode=cvidmode;
       prevWinDisplayMode=WinDisplayMode;
+      prevAllowFilters=WinAllowFilters;
       prevHQMode=HQMode;
       prevNTSCMode=NTSCFilter;
       changeRes = 0;
@@ -3033,7 +3035,7 @@ void initwinvideo(void)
       Y=0;
       FullScreen = (WinDisplayMode != 0) ? 1 : 0;
       BorderlessFS = (WinDisplayMode == 1) ? 1 : 0;
-      DMode=GUIDSIZE[cvidmode];
+      DMode=(GUIDSIZE[cvidmode] && WinAllowFilters) ? 1 : 0;
       SMode=GUISMODE[cvidmode];
       DSMode=GUIDSMODE[cvidmode];
       if (FullScreen == 1 && DMode == 1)
@@ -3740,7 +3742,7 @@ void drawscreenwin(void)
    if (MMXSupport == 0)
      hqFilter=0;
 
-   if ( hqFilter != 0 )
+   if ( hqFilter != 0 && WinAllowFilters )
    {
      if ((GUIHQ2X[cvidmode] != 0) && (hqFilterlevel == 2)) HQMode=2;
      if ((GUIHQ3X[cvidmode] != 0) && (hqFilterlevel == 3)) HQMode=3;

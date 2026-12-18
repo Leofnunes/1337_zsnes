@@ -2312,15 +2312,17 @@ DisplayGUIVideoClick2:
   GUIPostWinBoxMove 5,27,115,27+20*8,GUIcurrentvideoviewloc,GUIcurrentvideocursloc,GUINumValue,.scrollup,.scrolldown,DisplayGUIVideoClick.skipscrol,20
 .notmodestab2
 DisplayGUIVideoClick:
-  GUIPTabClick 0,39,1,GUIVideoTabs,GUIVntscTab
-  GUIPTabClick 40,91,2,GUIVideoTabs,GUIVntscTab
 %ifdef __WIN32__
-  GUIPTabClick 92,137,3,GUIVideoTabs,GUIVntscTab
+  GUIPTabClick 0,69,1,GUIVideoTabs,GUIVntscTab
+  GUIPTabClick 70,121,2,GUIVideoTabs,GUIVntscTab
+  GUIPTabClick 122,167,3,GUIVideoTabs,GUIVntscTab
   cmp byte[NTSCFilter],1
   jne .nontscf
-  GUIPTabClick 138,171,1,GUIVntscTab,GUIVideoTabs
-  GUIPTabClick 172,229,2,GUIVntscTab,GUIVideoTabs
+  GUIPTabClick 168,201,1,GUIVntscTab,GUIVideoTabs
+  GUIPTabClick 202,229,2,GUIVntscTab,GUIVideoTabs
 %else
+  GUIPTabClick 0,39,1,GUIVideoTabs,GUIVntscTab
+  GUIPTabClick 40,91,2,GUIVideoTabs,GUIVntscTab
   cmp byte[NTSCFilter],1
   jne .nontscf
   GUIPTabClick 92,125,1,GUIVntscTab,GUIVideoTabs
@@ -2378,6 +2380,7 @@ DisplayGUIVideoClick:
   call Clear2xSaIBuffer
   popad
 .nofullmode
+  GUIClickCButtonf 133,97,byte[WinAllowFilters],initwinvideo
 %endif
 
 .notmodestab

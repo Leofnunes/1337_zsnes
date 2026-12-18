@@ -459,6 +459,7 @@ void GUIRestoreVars()
   CheckValueBounds(&GLBilinear, 0, 1, 1, UB);
   CheckValueBounds(&WinDisplayMode, 0, 2, 0, UB);
   CheckValueBounds(&PrevFSDisplayMode, 1, 2, 1, UB);
+  CheckValueBounds(&WinAllowFilters, 0, 1, 1, UB);
 #endif
   CheckValueBounds(&Keep4_3Ratio, 0, 4, 1, UB);
 #ifdef __MSDOS__
