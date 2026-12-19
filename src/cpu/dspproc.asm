@@ -397,8 +397,8 @@ NEWSYM SBToSPCSpeeds, dd 8000,11025,22050,44100,16000,32000,48000
 %endif
 NEWSYM NumofSPCBlock, dd 626,456,228,114,314,156,104
 NEWSYM SPCBlockNum, dd 0
-NEWSYM LPFAlphas, dd 256,256,205,147,232,176,139
-NEWSYM LPFAlpha, dd 176
+NEWSYM LPFAlphas, dd 235,215,153,94,183,119,88
+NEWSYM LPFAlpha, dd 119
 NEWSYM NoiseSpeeds, dd 1,16,21,25,31,42,50,63,83,100,125,167,200,250,333,400,500
   dd 667,800,1000,1333,1600,2000,2667,3200,4000,5333,6400,8000,10667,16000,32000
 
@@ -5107,7 +5107,13 @@ NEWSYM ProcessVoice816
 
     cmp byte[LowPassFilterType],1
     jne near LPFexit
-    cmp dword[LPFAlpha],256
+    mov eax,[SoundQuality]
+    and eax,7
+    cmp eax,6
+    ja near LPFexit
+    mov eax,[LPFAlphas+eax*4]
+    mov [LPFAlpha],eax
+    cmp eax,256
     jae near LPFexit
     mov esi,DSPBuffer
     cmp byte[StereoSound],1
@@ -5117,12 +5123,13 @@ NEWSYM ProcessVoice816
     jz near LPFexit
     push ebp
     mov ebx,[LPFsample1]
-    mov ebp,[LPFAlpha]
+    mov ebp,eax
 NEWSYM LPFmonoloop
     mov eax,[esi]
     shl eax,3
     sub eax,ebx
     imul eax,ebp
+    add eax,128
     sar eax,8
     add ebx,eax
     mov eax,ebx
@@ -5138,18 +5145,20 @@ NEWSYM LPFmonoloop
 
 NEWSYM LPFstereo
     mov ecx,[BufferSizeB]
+    shr ecx,1
     or ecx,ecx
     jz near LPFexit
     push ebp
     mov ebx,[LPFsample1]
     mov edx,[LPFsample2]
-    mov ebp,[LPFAlpha]
+    mov ebp,eax
 
 NEWSYM LPFstereoloop
     mov eax,[esi]
     shl eax,3
     sub eax,ebx
     imul eax,ebp
+    add eax,128
     sar eax,8
     add ebx,eax
     mov eax,ebx
@@ -5161,6 +5170,7 @@ NEWSYM LPFstereoloop
     shl eax,3
     sub eax,edx
     imul eax,ebp
+    add eax,128
     sar eax,8
     add edx,eax
     mov eax,edx
