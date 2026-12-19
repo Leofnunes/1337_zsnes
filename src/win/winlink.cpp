@@ -727,8 +727,11 @@ BOOL InputRead(void)
    return TRUE;
 }
 
+static bool isExiting = false;
+
 void ExitFunction()
 {
+   isExiting = true;
    // We need to clean up the debug window if it's running
 
    if (debugWindow) FreeConsole();
@@ -742,11 +745,14 @@ void ExitFunction()
    CheckScreenSaver();
    ReleaseDirectInput();
    ReleaseDirectSound();
+   ReleaseOpenGL();
    ReleaseDirectDraw();
    FreeLibrary(hM_dsound);
    FreeLibrary(hM_ddraw);
    FreeLibrary(hM_dinput8);
-   DestroyWindow(hMainWindow);
+   if (hMainWindow && IsWindow(hMainWindow))
+      DestroyWindow(hMainWindow);
+   hMainWindow = NULL;
 }
 
 extern "C" { bool ctrlptr = false; }
@@ -948,10 +954,21 @@ LRESULT CALLBACK Main_Proc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
                ShowWindow(hMainWindow, SW_MINIMIZE);
          }
          break;
-      case WM_DESTROY:
-         break;
       case WM_CLOSE:
-         break;
+         if (!isExiting)
+         {
+            isExiting = true;
+            DosExit();
+         }
+         return 0;
+      case WM_DESTROY:
+         PostQuitMessage(0);
+         if (!isExiting)
+         {
+            isExiting = true;
+            DosExit();
+         }
+         return 0;
    }
    return DefWindowProc(hWnd,uMsg,wParam,lParam);;
 }
@@ -3365,6 +3382,15 @@ void UpdateVFrame(void)
 
   while (PeekMessage(&msg,NULL,0,0,PM_REMOVE))
   {
+    if (msg.message == WM_QUIT)
+    {
+      if (!isExiting)
+      {
+        isExiting = true;
+        DosExit();
+      }
+      return;
+    }
     TranslateMessage(&msg);
     DispatchMessage(&msg);
   }
