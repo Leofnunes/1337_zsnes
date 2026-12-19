@@ -2242,6 +2242,10 @@ DisplayGUIVideo:
   cmp dword[GUIVideoTabs],3                       ; Render tab
   jne near .notrendertab
 
+  cmp byte[RendererRestartPending],1
+  jne .norestartbtn
+  DrawGUIButton 5,138,171,214,182,GUIVideoTextR12,83,0,0
+.norestartbtn
   GUIDisplayTextY 5,13,32,GUIVideoTextR1
   GUIDisplayButtonHoleTu 5,18,45,byte[UseOpenGLWin],0,GUIVideoTextR2,0
   GUIDisplayButtonHoleTu 5,18,57,byte[UseOpenGLWin],1,GUIVideoTextR3,0
@@ -2257,8 +2261,7 @@ DisplayGUIVideo:
   GUIDisplayText 5,18,161,GUIVideoTextR10
   cmp byte[RendererRestartPending],1
   jne .norestartbanner
-  GUIDisplayTextY 5,13,175,GUIVideoTextR11
-  DrawGUIButton 5,138,171,232,184,GUIVideoTextR12,83,0,0
+  GUIDisplayTextY 5,13,174,GUIVideoTextR11
 .norestartbanner
 .notrendertab
 %endif

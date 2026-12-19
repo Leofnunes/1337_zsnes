@@ -2606,7 +2606,7 @@ DisplayGUIVideoClick:
 .noglbilinearclick
   cmp byte[RendererRestartPending],1
   jne .norestartclick
-  GUIClickArea 138,171,232,184,.norestartclick
+  GUIClickArea 138,171,214,182,.norestartclick
   pushad
   call RestartEmulator
   popad
