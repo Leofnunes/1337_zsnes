@@ -2255,6 +2255,11 @@ DisplayGUIVideo:
   GUIDisplayTextY 5,13,142,GUIVideoTextR8
   GUIDisplayText 5,18,152,GUIVideoTextR9
   GUIDisplayText 5,18,161,GUIVideoTextR10
+  cmp byte[RendererRestartPending],1
+  jne .norestartbanner
+  GUIDisplayTextY 5,13,175,GUIVideoTextR11
+  DrawGUIButton 5,138,171,232,184,GUIVideoTextR12,83,0,0
+.norestartbanner
 .notrendertab
 %endif
 
@@ -2361,6 +2366,8 @@ GUIVideoTextR7 db 'WITH HARDWARE SCALING',0
 GUIVideoTextR8 db 'SCANLINES:',0
 GUIVideoTextR9 db 'VIEWPORT-ALIGNED AT ALL',0
 GUIVideoTextR10 db 'WINDOWED & FULLSCREEN SIZES',0
+GUIVideoTextR11 db 'RESTART TO APPLY',0
+GUIVideoTextR12 db 'RESTART NOW',0
 %endif
 
 GUIVideoTextB1 db 'VIDEO FILTERS:',0     ; Filters.Exclusive

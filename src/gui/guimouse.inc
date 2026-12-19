@@ -2589,7 +2589,7 @@ DisplayGUIVideoClick:
   je .noddclick
   mov byte[UseOpenGLWin],0
   pushad
-  call PromptRendererRestart
+  call UpdateRendererRestartFlag
   popad
 .noddclick
   GUIClickArea 19,58,100,65,.noglclick
@@ -2597,13 +2597,20 @@ DisplayGUIVideoClick:
   je .noglclick
   mov byte[UseOpenGLWin],1
   pushad
-  call PromptRendererRestart
+  call UpdateRendererRestartFlag
   popad
 .noglclick
   cmp byte[UseOpenGLWin],1
   jne .noglbilinearclick
   GUIClickCButton 18,90,byte[GLBilinear]
 .noglbilinearclick
+  cmp byte[RendererRestartPending],1
+  jne .norestartclick
+  GUIClickArea 138,171,232,184,.norestartclick
+  pushad
+  call RestartEmulator
+  popad
+.norestartclick
 .notrendertab
 %endif
 

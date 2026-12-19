@@ -756,38 +756,36 @@ void ExitFunction()
    hMainWindow = NULL;
 }
 
-extern "C" void PromptRendererRestart(void)
+extern "C" BYTE RendererRestartPending = 0;
+static BYTE activeSessionRenderer = 0;
+static bool activeSessionRendererInit = false;
+
+extern "C" void UpdateRendererRestartFlag(void)
 {
-   ShowCursor(TRUE);
-   int ans = MessageBoxA(
-      hMainWindow,
-      "Changing the renderer requires restarting ZSNES.\n\nRestart now to apply changes?",
-      "Renderer Changed",
-      MB_YESNO | MB_ICONQUESTION
-   );
+   RendererRestartPending = ((UseOpenGLWin ? 1 : 0) != activeSessionRenderer) ? 1 : 0;
    GUISaveVars();
-   if (ans == IDYES)
+}
+
+extern "C" void RestartEmulator(void)
+{
+   GUISaveVars();
+   char exePath[MAX_PATH];
+   DWORD len = GetModuleFileNameA(NULL, exePath, MAX_PATH);
+   ExitFunction();
+   if (len > 0 && len < MAX_PATH)
    {
-      char exePath[MAX_PATH];
-      DWORD len = GetModuleFileNameA(NULL, exePath, MAX_PATH);
-      ExitFunction();
-      if (len > 0 && len < MAX_PATH)
+      STARTUPINFOA si;
+      PROCESS_INFORMATION pi;
+      ZeroMemory(&si, sizeof(si));
+      si.cb = sizeof(si);
+      ZeroMemory(&pi, sizeof(pi));
+      if (CreateProcessA(exePath, NULL, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
       {
-         STARTUPINFOA si;
-         PROCESS_INFORMATION pi;
-         ZeroMemory(&si, sizeof(si));
-         si.cb = sizeof(si);
-         ZeroMemory(&pi, sizeof(pi));
-         if (CreateProcessA(exePath, NULL, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
-         {
-            CloseHandle(pi.hThread);
-            CloseHandle(pi.hProcess);
-         }
+         CloseHandle(pi.hThread);
+         CloseHandle(pi.hProcess);
       }
-      DosExit();
-      return;
    }
-   ShowCursor(FALSE);
+   DosExit();
 }
 
 extern "C" { bool ctrlptr = false; }
@@ -2448,9 +2446,13 @@ static int InitDirectDrawInternal()
    if (UseOpenGLWin)
    {
       if (InitOpenGL(HQMode))
+      {
+         if (!activeSessionRendererInit) { activeSessionRenderer = 1; activeSessionRendererInit = true; }
          return 1;
+      }
       UseOpenGLWin = 0;
    }
+   if (!activeSessionRendererInit) { activeSessionRenderer = 0; activeSessionRendererInit = true; }
 
    if (pDirectDrawCreateEx(NULL, (void **)&lpDD, IID_IDirectDraw7, NULL) != DD_OK)
    {
