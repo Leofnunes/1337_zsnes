@@ -3435,7 +3435,68 @@ TViewLoc resd 1
 SECTION .text
 
 DisplayNetOptns:
+  pushad
+  call ZNetPollGUI
+  popad
+  cmp byte[ZNetNeedReset],1
+  jne .no_net_reset
+  mov byte[ZNetNeedReset],0
+  call GUIDoReset
   ret
+.no_net_reset
+  GUIDrawWindowBox 8,GUINetDisp
+
+  ; Draw buttons BEFORE GUIDisplayTextY so they inherit gray 3D SET style
+  DrawGUIButton 8,10,72,62,84,GUINetTextHost,91,0,0
+  DrawGUIButton 8,70,72,122,84,GUINetTextJoin,92,0,0
+  DrawGUIButton 8,130,72,182,84,GUINetTextStop,93,0,0
+  DrawGUIButton 8,90,49,104,60,GUINetTextMinus,94,0,0
+  DrawGUIButton 8,124,49,138,60,GUINetTextPlus,95,0,0
+
+  ; Labels
+  GUIDisplayTextY 8,10,19,GUINetTextIP
+  GUIDisplayTextY 8,148,19,GUINetTextPort
+  GUIDisplayTextY 8,10,51,GUINetTextDelay
+  GUIDisplayTextY 8,10,94,GUINetTextStatus
+
+  ; Input boxes
+  GUIDisplayBBox 8,10,29,140,40,167
+  GUIDisplayBBox 8,148,29,208,40,167
+  GUIOuttextwin2d 8,14,32,NetIP,15
+  GUIOuttextwin2d 8,152,32,NetPort,5
+
+  ; Delay value box
+  xor eax,eax
+  mov al,[NetDelay]
+  add al,'0'
+  mov [GUINetDelayStr],al
+  GUIDisplayBBox 8,107,49,121,60,167
+  GUIOuttextwin2d 8,111,52,GUINetDelayStr,1
+  GUIDisplayText 8,145,52,GUINetTextFrames
+
+  ; Live status text
+  GUIDisplayText 8,10,104,ZNetStatusText
+
+  ; Hints
+  GUIDisplayText 8,10,122,GUINetTextHint1
+  GUIDisplayText 8,10,132,GUINetTextHint2
+  ret
+
+SECTION .data
+GUINetTextIP     db 'IP ADDRESS:',0
+GUINetTextPort   db 'PORT:',0
+GUINetTextDelay  db 'INPUT DELAY:',0
+GUINetTextFrames db 'FRAMES',0
+GUINetTextHost   db 'HOST',0
+GUINetTextJoin   db 'JOIN',0
+GUINetTextStop   db 'STOP',0
+GUINetTextMinus  db '-',0
+GUINetTextPlus   db '+',0
+GUINetTextStatus db 'STATUS:',0
+GUINetTextHint1  db 'HOST = P1   JOIN = P2',0
+GUINetTextHint2  db 'USES LOCAL P1 CONTROLS',0
+GUINetDelayStr   db '2',0
+SECTION .text
 
 SECTION .bss
 NEWSYM GUINCStA, resd 3
@@ -5287,7 +5348,7 @@ GUISoundDisp db 'SOUND CONFIG',0
 GUIVideoDisp db 'VIDEO CONFIG',0
 GUICheatDisp db 'CHEAT',0
 GUISearchDisp db 'CHEAT SEARCH',0
-GUINetDisp db 'REMOTE',0,0,0,0,0,0,0,0,0
+GUINetDisp db 'NETPLAY (UDP)',0,0,0
 GUIGameDisp db 'MISC KEYS',0
 GUIGUIDisp db 'GUI OPTIONS',0
 GUIAboutDisp db 'ABOUT',0

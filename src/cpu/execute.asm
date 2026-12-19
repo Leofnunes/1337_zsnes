@@ -44,6 +44,7 @@ EXTSYM SPC700read,SPC700write,numspcvblleft,spc700idle,SA1IRQExec,ForceNewGfxOff
 EXTSYM LethEnData,GUIQuit,IRAM,SA1Ptr,SA1BWPtr,outofmemfix
 EXTSYM yesoutofmemory,ProcessMovies,MovieStop,ppustatus,C4VBlank
 EXTSYM ReturnFromSPCStall,scanlines,MainLoop,MoviePassWaiting,MovieDumpRaw
+EXTSYM ZNetActive,ZNetProcessFrame
 EXTSYM NumberOfOpcodes,SfxCLSR,SfxSCMR,SfxPOR,sfx128lineloc,sfx160lineloc
 EXTSYM sfx192lineloc,sfxobjlineloc,sfxclineloc,PLOTJmpa,PLOTJmpb,FxTable
 EXTSYM FxTableb,FxTablec,FxTabled,SfxPBR,SCBRrel,SfxSCBR,SfxCOLR,SFXCounter
@@ -1356,6 +1357,16 @@ NEWSYM cpuover
     jmp DosExit
 .noprocmovie
 
+    cmp byte[ZNetActive],0
+    je .nonetplay
+    pushad
+    push JoyBOrig
+    push JoyAOrig
+    call ZNetProcessFrame
+    add esp,8
+    popad
+.nonetplay
+
     cmp byte[device2],3
     jne .nolethalen1
     mov eax,[LethEnData]
@@ -2112,6 +2123,16 @@ NEWSYM execsingle
 .novirqz
 
     call ReadInputDevice
+
+    cmp byte[ZNetActive],0
+    je .nonetplay2
+    pushad
+    push JoyBOrig
+    push JoyAOrig
+    call ZNetProcessFrame
+    add esp,8
+    popad
+.nonetplay2
 
     test byte[INTEnab],1
     jz .noresetjoy

@@ -2940,6 +2940,54 @@ DisplayGUICheatClick:
   ret
 
 DisplayNetOptnsClick:
+  ; IP Address textbox (10,29..140,40)
+  GUIClickArea 10,29,140,40,.nonetip
+  mov dword[GUIInputBox],15
+  mov dword[GUIInputLimit],15
+.nonetip
+  ; Port textbox (148,29..208,40)
+  GUIClickArea 148,29,208,40,.nonetport
+  mov dword[GUIInputBox],16
+  mov dword[GUIInputLimit],5
+.nonetport
+  ; Delay - button
+  GUIClickArea 90,49,104,60,.nonetdec
+  pushad
+  call ZNetDelayDec
+  popad
+  GUIPHoldbutton 90,49,104,60,94
+.nonetdec
+  ; Delay + button
+  GUIClickArea 124,49,138,60,.nonetinc
+  pushad
+  call ZNetDelayInc
+  popad
+  GUIPHoldbutton 124,49,138,60,95
+.nonetinc
+  ; HOST button
+  GUIClickArea 10,72,62,84,.nonethost
+  mov dword[GUIInputBox],0
+  pushad
+  call ZNetHost
+  popad
+  GUIPHoldbutton 10,72,62,84,91
+.nonethost
+  ; JOIN button
+  GUIClickArea 70,72,122,84,.nonetjoin
+  mov dword[GUIInputBox],0
+  pushad
+  call ZNetJoin
+  popad
+  GUIPHoldbutton 70,72,122,84,92
+.nonetjoin
+  ; STOP button
+  GUIClickArea 130,72,182,84,.nonetstop
+  mov dword[GUIInputBox],0
+  pushad
+  call ZNetStop
+  popad
+  GUIPHoldbutton 130,72,182,84,93
+.nonetstop
   ret
 
 guipresstest:

@@ -218,7 +218,7 @@ ifneq (${DEBUGGER},no)
   endif
 endif
 
-NETOBJ=
+NETOBJ=${NETDIR}/znet${OE}
 #${NETDIR}/ztcp${OE}
 
 VIDEOBJ=${VIDEODIR}/makev16b${OE} ${VIDEODIR}/makev16t${OE} ${VIDEODIR}/makevid${OE}\
@@ -245,8 +245,8 @@ OBJSORIG=${CHIPSOBJ} ${CPUOBJ} ${GUIOBJ} ${VIDEOBJ} ${MAINOBJ} ${ZIPOBJ} ${EFFEC
 ifeq (${OS},__MSDOS__)
 DOSOBJ=${DOSOBJORIG} ${DOSDIR}/dosintrf${OE} ${DOSDIR}/gppro${OE} ${DOSDIR}/initvid${OE}\
 	${DOSDIR}/sound${OE} ${DOSDIR}/sw${OE} ${DOSDIR}/vesa12${OE} ${DOSDIR}/lib${OE}
-OBJS=${OBJSORIG} ${DOSOBJ}
-DELETEOBJS=${OBJSORIG} ${DOSOBJ}
+OBJS=${OBJSORIG} ${DOSOBJ} ${NETOBJ}
+DELETEOBJS=${OBJSORIG} ${DOSOBJ} ${NETOBJ}
 endif
 
 ifeq (${OS},__WIN32__)
@@ -505,7 +505,8 @@ else
 endif
 endif
 
-${ZIPDIR}/unzip${OE}: ${ZIPDIR}/unzip.c ${ZIPDIR}/zunzip.h
+${ZIPDIR}/unzip${OE}: ${ZIPDIR}/unzip.c
+${NETDIR}/znet${OE}: ${NETDIR}/znet.c ${NETDIR}/znet.h ${ZIPDIR}/zunzip.h
 ${ZIPDIR}/zpng${OE}: ${ZIPDIR}/zpng.c numconv.h zpath.h ${JMADIR}/zsnesjma.h \
 	${ZIPDIR}/zunzip.h
 

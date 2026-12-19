@@ -410,7 +410,7 @@ GUIgetcurrentinput:
   cmp ebx,21
   je near GUISpeedKeys
   cmp ebx,8
-  je near GUIGetInputLine
+  je near GUINetMenuKeys1
   ret
 .runprog
   cmp byte[romloadskip],0
@@ -1500,6 +1500,7 @@ SECTION .data
 SECTION .text
 
 GUINetMenuKeys1:
+  call GUIPathKeys
   ret
 
 GUIGetInputLine:
@@ -1592,6 +1593,16 @@ GUIPathKeys:
   mov eax,GUIMovieForcedText
   jmp .boxselected
 .notBox14
+  cmp dword[GUIInputBox],15
+  jne .notBox15
+  mov eax,NetIP
+  jmp .boxselected
+.notBox15
+  cmp dword[GUIInputBox],16
+  jne .notBox16
+  mov eax,NetPort
+  jmp .boxselected
+.notBox16
 
 .boxselected
   mov ecx,eax

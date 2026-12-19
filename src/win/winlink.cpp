@@ -627,6 +627,7 @@ extern "C" {
 void initwinvideo();
 void DosExit(void);
 void GUISaveVars(void);
+void ZNetStop(void);
 extern BYTE EMUPause;
 extern int CurKeyPos;
 extern int CurKeyReadPos;
@@ -743,6 +744,7 @@ void ExitFunction()
       TimerPeriodActive = false;
    }
    IsActivated = 0;
+   ZNetStop();
    CheckScreenSaver();
    ReleaseDirectInput();
    ReleaseDirectSound();

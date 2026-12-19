@@ -122,6 +122,9 @@ EXTSYM GUIcurrentfilewin,GUIcurrentcursloc,GUIcurrentviewloc,SetMovieForcedLengt
 EXTSYM GUIcurrentdircursloc,GetLoadData,ZRomPath,SaveSecondState,ClockBox,DisplayInfo
 EXTSYM GUIJT_currentviewloc,GUIJT_currentcursloc,GUIJT_entries,ScreenShotFormat
 EXTSYM GUIJT_offset,GUIJT_viewable,GUIGenericJumpTo,SSAutoFire,SSPause
+EXTSYM ZNetActive,ZNetState,ZNetIsHost,ZNetNeedReset,ZNetStatusText
+EXTSYM NetIP,NetPort,NetDelay,ZNetHost,ZNetJoin,ZNetStop
+EXTSYM ZNetDelayDec,ZNetDelayInc,ZNetPollGUI
 
 %ifdef __UNIXSDL__
 EXTSYM numlockptr
@@ -268,11 +271,11 @@ GUICheatMenuData:
   db 1,'SEARCH      ',0
 GUINetPlayMenuData:
 %ifndef __MSDOS__
-  db 1,'INTERNET    ',0
+  db 1,'LAN / UDP   ',0
   db 0,'------------',0
 %else
-  db 1,'MODEM       ',0
-  db 1,'IPX         ',0
+  db 1,'LAN / UDP   ',0
+  db 0,'------------',0
 %endif
 GUIMiscMenuData:
   db 1,'MISC KEYS   ',0
@@ -285,10 +288,10 @@ GUIMiscMenuData:
 
 ; Window sizes and positions
 ;                LOAD STAT INPT OPT  VID  SND  CHT  NET  GMKEY GUIOP ABT  RSET SRC  STCN MOVE CMBO ADDO CHIP PATH SAVE SPED
-GUIwinposxo dd 0,6   ,65  ,33  ,42  ,5   ,34  ,6   ,64  ,8    ,5    ,33  ,56  ,64  ,56  ,5   ,3   ,28  ,48  ,6    ,28  ,53
-GUIwinposyo dd 0,20  ,70  ,20  ,20  ,20  ,20  ,20  ,30  ,30   ,20   ,20  ,60  ,30  ,60  ,20  ,20  ,60  ,60  ,20   ,30  ,20
-GUIwinsizex dd 0,244 ,126 ,205 ,180 ,245 ,188 ,244 ,128 ,240  ,245  ,190 ,144 ,128 ,144 ,246 ,250 ,200 ,160 ,244  ,200 ,150
-GUIwinsizey dd 0,190 ,68  ,192 ,190 ,190 ,188 ,191 ,40  ,170  ,150  ,190 ,42  ,40  ,42  ,190 ,190 ,120 ,100 ,190  ,168 ,180
+GUIwinposxo dd 0,6   ,65  ,33  ,42  ,5   ,34  ,6   ,18  ,8    ,5    ,33  ,56  ,64  ,56  ,5   ,3   ,28  ,48  ,6    ,28  ,53
+GUIwinposyo dd 0,20  ,70  ,20  ,20  ,20  ,20  ,20  ,28  ,30   ,20   ,20  ,60  ,30  ,60  ,20  ,20  ,60  ,60  ,20   ,30  ,20
+GUIwinsizex dd 0,244 ,126 ,205 ,180 ,245 ,188 ,244 ,220 ,240  ,245  ,190 ,144 ,128 ,144 ,246 ,250 ,200 ,160 ,244  ,200 ,150
+GUIwinsizey dd 0,190 ,68  ,192 ,190 ,190 ,188 ,191 ,148 ,170  ,150  ,190 ,42  ,40  ,42  ,190 ,190 ,120 ,100 ,190  ,168 ,180
 NEWSYM GUIwinptr, db 0
 
 NEWSYM WaterOn,  db 1
@@ -613,9 +616,9 @@ LoadDetermine:
   mov byte[GUICheatMenuData+14],1
   mov byte[GUICheatMenuData+14*2],1
   mov byte[GUIMiscMenuData+14*2],1
-  mov byte[GUINetPlayMenuData],2             ; Gray out Netplay options
+  mov byte[GUINetPlayMenuData],1             ; Enable LAN/UDP Netplay option
 %ifdef __MSDOS__
-  mov byte[GUINetPlayMenuData+14],2
+  mov byte[GUINetPlayMenuData+14],0
 %endif
   cmp byte[romloadskip],0
   je .noromloaded
@@ -1851,13 +1854,7 @@ GUITryMenuItem:                     ; Defines which menu item calls what window 
 .nocheat
   cmp byte[GUIcmenupos],5
   jne near .nonet
-%ifdef __MSDOS__
-;    GUICheckMenuItem 8, 0        ; Disable DOS Netplay Options
-;    GUICheckMenuItem 8, 1
-%endif
-;    GUICheckMenuItem 8, 0        ; Disable WIN/SDL Internet Option
-  cmp byte[GUIcrowpos],0
-  jne near .nonet
+  GUICheckMenuItem 8, 0            ; LAN / UDP Netplay
 .nonet
   cmp byte[GUIcmenupos],6
   jne near .nomisc

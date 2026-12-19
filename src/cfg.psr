@@ -987,6 +987,18 @@ KeyRTRCycle dd 0
 
 @
 @  ----
+@ -- Netplay --
+@  ----
+@
+@ Last IP address and UDP port used for LAN/UDP Netplay
+NetIP times 16 db "127.0.0.1"
+NetPort times 6 db "7845"
+@
+@ Input delay in frames (0..8, default 2 for LAN)
+NetDelay db 2
+
+@
+@  ----
 @ -- Misc --
 @  ----
 
