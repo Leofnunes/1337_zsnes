@@ -2589,8 +2589,7 @@ DisplayGUIVideoClick:
   je .noddclick
   mov byte[UseOpenGLWin],0
   pushad
-  call initDirectDraw
-  call Clear2xSaIBuffer
+  call PromptRendererRestart
   popad
 .noddclick
   GUIClickArea 19,58,100,65,.noglclick
@@ -2598,8 +2597,7 @@ DisplayGUIVideoClick:
   je .noglclick
   mov byte[UseOpenGLWin],1
   pushad
-  call initDirectDraw
-  call Clear2xSaIBuffer
+  call PromptRendererRestart
   popad
 .noglclick
   cmp byte[UseOpenGLWin],1

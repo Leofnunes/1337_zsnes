@@ -626,6 +626,7 @@ BOOL InputDeAcquire(void)
 extern "C" {
 void initwinvideo();
 void DosExit(void);
+void GUISaveVars(void);
 extern BYTE EMUPause;
 extern int CurKeyPos;
 extern int CurKeyReadPos;
@@ -753,6 +754,40 @@ void ExitFunction()
    if (hMainWindow && IsWindow(hMainWindow))
       DestroyWindow(hMainWindow);
    hMainWindow = NULL;
+}
+
+extern "C" void PromptRendererRestart(void)
+{
+   ShowCursor(TRUE);
+   int ans = MessageBoxA(
+      hMainWindow,
+      "Changing the renderer requires restarting ZSNES.\n\nRestart now to apply changes?",
+      "Renderer Changed",
+      MB_YESNO | MB_ICONQUESTION
+   );
+   GUISaveVars();
+   if (ans == IDYES)
+   {
+      char exePath[MAX_PATH];
+      DWORD len = GetModuleFileNameA(NULL, exePath, MAX_PATH);
+      ExitFunction();
+      if (len > 0 && len < MAX_PATH)
+      {
+         STARTUPINFOA si;
+         PROCESS_INFORMATION pi;
+         ZeroMemory(&si, sizeof(si));
+         si.cb = sizeof(si);
+         ZeroMemory(&pi, sizeof(pi));
+         if (CreateProcessA(exePath, NULL, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
+         {
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+         }
+      }
+      DosExit();
+      return;
+   }
+   ShowCursor(FALSE);
 }
 
 extern "C" { bool ctrlptr = false; }
