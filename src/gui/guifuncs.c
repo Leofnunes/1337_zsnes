@@ -482,7 +482,7 @@ void GUIRestoreVars()
   CheckValueBounds(&SoundQuality, 0, 6, 5, UD);
   CheckValueBounds(&MusicRelVol, 0, 100, 100, UB);
   CheckValueBounds(&SoundInterpType, 0, 3, 1, UB);
-  CheckValueBounds(&LowPassFilterType, 0, 3, 0, UB);
+  CheckValueBounds(&LowPassFilterType, 0, 3, 1, UB);
 #ifdef __MSDOS__
   CheckValueBounds(&DisplayS, 0, 1, 0, UB);
 #endif

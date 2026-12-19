@@ -397,6 +397,8 @@ NEWSYM SBToSPCSpeeds, dd 8000,11025,22050,44100,16000,32000,48000
 %endif
 NEWSYM NumofSPCBlock, dd 626,456,228,114,314,156,104
 NEWSYM SPCBlockNum, dd 0
+NEWSYM LPFAlphas, dd 256,256,205,147,232,176,139
+NEWSYM LPFAlpha, dd 176
 NEWSYM NoiseSpeeds, dd 1,16,21,25,31,42,50,63,83,100,125,167,200,250,333,400,500
   dd 667,800,1000,1333,1600,2000,2667,3200,4000,5333,6400,8000,10667,16000,32000
 
@@ -564,6 +566,12 @@ NEWSYM AdjustFrequency
 %endif
       mov [SBToSPC],eax
       mov [SBRateb],eax
+      mov eax,[LPFAlphas+ecx*4]
+      mov [LPFAlpha],eax
+      xor eax,eax
+      mov [LPFsample1],eax
+      mov [LPFsample2],eax
+      mov eax,[SBToSPC]
 
       xor edx,edx
       mov ebx,eax
@@ -3028,35 +3036,49 @@ powhack resd 1
 paramhack resd 4
 section .text
 
-ALIGN16
-NEWSYM NonEchoMonoPM
+%macro CalcPModSample 1
 %ifdef __MSDOS__
-    movzx eax,byte[ds:Voice0Volume+ebp]
-    mov ah,[ds:Voice0EnvInc+ebp*4+2]
     mov edx,[ds:BRRPlace0+ebp*8+3]
 %else
-    movzx eax,byte[Voice0Volume+ebp]
-    mov ah,[Voice0EnvInc+ebp*4+2]
     mov edx,[BRRPlace0+ebp*8+3]
 %endif
-    mov cx,[VolumeConvTable+eax*2]
     cmp byte[UniqueSoundv],0
-    je .NotNoise1
+    je %%notnoise
     mov al,[powhack]
     test byte[DSPMem+3Dh],al
-    jz .PMod
-    mov eax, [NoiseInc]
+    jz %%pmod
+    mov eax,[NoiseInc]
     add dword[NoisePointer],eax
     mov eax,[NoisePointer]
     shr eax,18 ; maybe will need a change
     mov ax,[NoiseData+eax*2]
     mov [LastNoise],ax
-    jmp .AfterNoise1
-.PMod
+    jmp %%got_sample
+%%pmod
     ProcessPMod ebp
-.NotNoise1
+%%notnoise
+%if %1
+    call [DSPInterpolate]
+%else
     mov ax,[edi+edx*2]
-.AfterNoise1
+%endif
+%%got_sample
+%endmacro
+
+%macro EmitPMVoiceRoutines 2
+ALIGN16
+NEWSYM NonEchoMonoPM%1
+    CalcPModSample %2
+    movsx ebx,ax
+%ifdef __MSDOS__
+    movzx eax,byte[ds:Voice0Volume+ebp]
+    mov ah,[ds:Voice0EnvInc+ebp*4+2]
+%else
+    movzx eax,byte[Voice0Volume+ebp]
+    mov ah,[Voice0EnvInc+ebp*4+2]
+%endif
+    mov cx,[VolumeConvTable+eax*2]
+    mov eax,ebx
     imul cx
     shr ax,7
     add dl,dl
@@ -3073,36 +3095,19 @@ NEWSYM NonEchoMonoPM
     ret
 
 ALIGN16
-NEWSYM NonEchoStereoPM
+NEWSYM NonEchoStereoPM%1
+    CalcPModSample %2
+    movsx ebx,ax
+    push ebx
 %ifdef __MSDOS__
     movzx eax,byte[ds:Voice0VolumeR+ebp]
     mov ah,[ds:Voice0EnvInc+ebp*4+2]
-    mov edx,[ds:BRRPlace0+ebp*8+3]
 %else
     movzx eax,byte[Voice0VolumeR+ebp]
     mov ah,[Voice0EnvInc+ebp*4+2]
-    mov edx,[BRRPlace0+ebp*8+3]
 %endif
     mov cx,[VolumeConvTable+eax*2]
-    cmp byte[UniqueSoundv],0
-    je .NotNoise1b
-    mov al,[powhack]
-    test byte[DSPMem+3Dh],al
-    jz .PMod
-    mov eax, [NoiseInc]
-    add dword[NoisePointer],eax
-    mov eax,[NoisePointer]
-    shr eax,18 ; maybe will need a change
-    mov ax,[NoiseData+eax*2]
-    mov [LastNoise],ax
-    jmp .AfterNoise1b
-.PMod
-    ProcessPMod ebp
-.NotNoise1b
-    mov ax,[edi+edx*2]
-.AfterNoise1b
-    movsx eax,ax
-    push eax
+    mov eax,ebx
     imul cx
     shr ax,7
     add dl,dl
@@ -3134,36 +3139,18 @@ NEWSYM NonEchoStereoPM
     ret
 
 ALIGN16
-NEWSYM EchoMonoPM
+NEWSYM EchoMonoPM%1
+    CalcPModSample %2
+    movsx ebx,ax
 %ifdef __MSDOS__
     movzx eax,byte[ds:Voice0Volume+ebp]
     mov ah,[ds:Voice0EnvInc+ebp*4+2]
-    mov edx,[ds:BRRPlace0+ebp*8+3]
 %else
     movzx eax,byte[Voice0Volume+ebp]
     mov ah,[Voice0EnvInc+ebp*4+2]
-    mov edx,[BRRPlace0+ebp*8+3]
 %endif
     mov cx,[VolumeConvTable+eax*2]
-    cmp byte[UniqueSoundv],0
-    je .NotNoise1
-    mov al,[powhack]
-    test byte[DSPMem+3Dh],al
-    jz .PMod
-    mov eax, [NoiseInc]
-    add dword[NoisePointer],eax
-    mov eax,[NoisePointer]
-    shr eax,18 ; maybe will need a change
-    mov ax,[NoiseData+eax*2]
-    mov [LastNoise],ax
-    jmp .AfterNoise1
-.PMod
-    ProcessPMod ebp
-.NotNoise1
-    mov ax,[edi+edx*2]
-.AfterNoise1
-    movsx eax,ax
-    push eax
+    mov eax,ebx
     imul cx
     shr ax,7
     add dl,dl
@@ -3178,15 +3165,13 @@ NEWSYM EchoMonoPM
     mov ah,[Voice0EnvInc+ebp*4+2]
 %endif
     mov cx,[VolumeConvTable+eax*2]
-    pop eax
-
+    mov eax,ebx
     imul cx
     shr ax,7
     add dl,dl
     or ah,dl
     movsx eax,ax
     add [EchoBuffer+esi*2],eax
-
     add esi,2
     CalculatePMod ebp
 %ifdef __MSDOS__
@@ -3197,36 +3182,18 @@ NEWSYM EchoMonoPM
     ret
 
 ALIGN16
-NEWSYM EchoStereoPM
+NEWSYM EchoStereoPM%1
+    CalcPModSample %2
+    movsx ebx,ax
 %ifdef __MSDOS__
     movzx eax,byte[ds:Voice0VolumeR+ebp]
     mov ah,[ds:Voice0EnvInc+ebp*4+2]
-    mov edx,[ds:BRRPlace0+ebp*8+3]
 %else
     movzx eax,byte[Voice0VolumeR+ebp]
     mov ah,[Voice0EnvInc+ebp*4+2]
-    mov edx,[BRRPlace0+ebp*8+3]
 %endif
     mov cx,[VolumeConvTable+eax*2]
-    cmp byte[UniqueSoundv],0
-    je .NotNoise1b
-    mov al,[powhack]
-    test byte[DSPMem+3Dh],al
-    jz .PMod
-    mov eax, [NoiseInc]
-    add dword[NoisePointer],eax
-    mov eax,[NoisePointer]
-    shr eax,18 ; maybe will need a change
-    mov ax,[NoiseData+eax*2]
-    mov [LastNoise],ax
-    jmp .AfterNoise1b
-.PMod
-    ProcessPMod ebp
-.NotNoise1b
-    mov ax,[edi+edx*2]
-.AfterNoise1b
-    movsx eax,ax
-    mov ebx,eax
+    mov eax,ebx
     imul cx
     shr ax,7
     add dl,dl
@@ -3257,7 +3224,6 @@ NEWSYM EchoStereoPM
     mov ah,[Voice0EnvInc+ebp*4+2]
 %endif
     mov cx,[VolumeConvTable+eax*2]
-
     mov eax,ebx
     imul cx
     shr ax,7
@@ -3274,19 +3240,12 @@ NEWSYM EchoStereoPM
 %endif
     mov cx,[VolumeConvTable+eax*2]
     mov eax,ebx
-
     imul cx
     shr ax,7
     add dl,dl
     or ah,dl
     movsx eax,ax
-%ifdef __MSDOS__
-    mov ebx,[ds:Voice0Freq+ebp*4]
-%else
-    mov ebx,[Voice0Freq+ebp*4]
-%endif
     add [EchoBuffer+esi*4+4],eax
-
     add esi,2
     CalculatePMod ebp
 %ifdef __MSDOS__
@@ -3295,6 +3254,10 @@ NEWSYM EchoStereoPM
     add [BRRPlace0+ebp*8],ebx
 %endif
     ret
+%endmacro
+
+EmitPMVoiceRoutines ,0
+EmitPMVoiceRoutines i,1
 
 ; interpolation is only done when the rate < mixRate, so ebx always contains
 ; less than 100000h.
@@ -4734,15 +4697,15 @@ call VoiceStarter
 .NoEchopm
     mov dword[paramhack],NonEchoMonoPM
     mov dword[paramhack+4],NonEchoStereoPM
-    mov dword[paramhack+8],NonEchoMonoPM
-    mov dword[paramhack+12],NonEchoStereoPM
+    mov dword[paramhack+8],NonEchoMonoPMi
+    mov dword[paramhack+12],NonEchoStereoPMi
     jmp .pvs
-    ;ProcessVoiceStuff %1, %2, %3, %4, NonEchoMonoPM, NonEchoStereoPM, NonEchoMonoPM, NonEchoStereoPM
+    ;ProcessVoiceStuff %1, %2, %3, %4, NonEchoMonoPM, NonEchoStereoPM, NonEchoMonoPMi, NonEchoStereoPMi
 .echopm
     mov dword[paramhack],EchoMonoPM
     mov dword[paramhack+4],EchoStereoPM
-    mov dword[paramhack+8],EchoMonoPM
-    mov dword[paramhack+12],EchoStereoPM
+    mov dword[paramhack+8],EchoMonoPMi
+    mov dword[paramhack+12],EchoStereoPMi
 
     ;ProcessVoiceStuff %1, %2, %3, %4, EchoMonoPM, EchoStereoPM, EchoMonoPM, EchoStereoPM
 .pvs
@@ -4750,7 +4713,7 @@ call VoiceStarter
 %endmacro
 
 %macro FiltTapProc 1
-    sub edx,2
+    dec edx
     mov eax,[FIRTAPVal0+%1*4]
     and edx,0Fh
     mov ebx,[FiltLoop+edx*4]
@@ -4760,7 +4723,7 @@ call VoiceStarter
 %endmacro
 
 %macro FiltTapProcR 1
-    sub edx,2
+    dec edx
     mov eax,[FIRTAPVal0+%1*4]
     and edx,0Fh
     mov ebx,[FiltLoopR+edx*4]
@@ -4772,7 +4735,17 @@ call VoiceStarter
 %macro MixEcho 0
     mov al,[EchoVL]
     mov bl,[EchoVR]
-    cmp bl,al
+    mov ah,al
+    mov bh,bl
+    test ah,80h
+    jz .noabsel
+    neg ah
+.noabsel
+    test bh,80h
+    jz .noabser
+    neg bh
+.noabser
+    cmp bh,ah
     ja .novol
     mov bl,al
 .novol
@@ -4812,8 +4785,8 @@ call VoiceStarter
     xor ebx,ebx
     add [DSPBuffer+edi*4],ecx
     mov eax,[EchoBuffer+edi*4]
-    mov bl,[EchoT]
-    mul ebx
+    movsx ebx,byte[EchoT]
+    imul ebx
     sar eax,7
     add eax,ecx
     mov [echobuf+esi*4],eax
@@ -4859,8 +4832,8 @@ call VoiceStarter
 
     mov ecx,eax
     mov eax,[EchoBuffer+edi*4]
-    movzx ebx,byte[EchoVL]
-    mul ebx
+    movsx ebx,byte[EchoVL]
+    imul ebx
     sar eax,7
     add eax,ecx
 
@@ -4895,8 +4868,8 @@ call VoiceStarter
     ; Add in new echo/Store into Echo Buffer
     mov ecx,eax
     mov eax,[EchoBuffer+edi*4]
-    movzx ebx,byte[EchoVR]
-    mul ebx
+    movsx ebx,byte[EchoVR]
+    imul ebx
     sar eax,7
     add eax,ecx
     mov [echobuf+esi*4],eax
@@ -4918,7 +4891,17 @@ call VoiceStarter
 %macro MixEcho2 0
     mov al,[EchoVL]
     mov bl,[EchoVR]
-    cmp bl,al
+    mov ah,al
+    mov bh,bl
+    test ah,80h
+    jz %%noabsel
+    neg ah
+%%noabsel
+    test bh,80h
+    jz %%noabser
+    neg bh
+%%noabser
+    cmp bh,ah
     ja %%novol
     mov bl,al
 %%novol
@@ -4939,8 +4922,8 @@ call VoiceStarter
     ; Add in new echo/Store into Echo Buffer
     mov ecx,eax
     mov eax,[EchoBuffer+edi*4]
-    movzx ebx,byte[EchoT]
-    mul ebx
+    movsx ebx,byte[EchoT]
+    imul ebx
     sar eax,7
     add eax,ecx
     mov [echobuf+esi*4],eax
@@ -4970,8 +4953,8 @@ call VoiceStarter
     ; Add in new echo/Store into Echo Buffer
     mov ecx,eax
     mov eax,[EchoBuffer+edi*4]
-    movzx ebx,byte[EchoVL]
-    mul ebx
+    movsx ebx,byte[EchoVL]
+    imul ebx
     sar eax,7
     add eax,ecx
     mov [echobuf+esi*4],eax
@@ -4987,8 +4970,8 @@ call VoiceStarter
     ; Add in new echo/Store into Echo Buffer
     mov ecx,eax
     mov eax,[EchoBuffer+edi*4]
-    movzx ebx,byte[EchoVR]
-    mul ebx
+    movsx ebx,byte[EchoVR]
+    imul ebx
     sar eax,7
     add eax,ecx
     mov [echobuf+esi*4],eax
@@ -5124,60 +5107,73 @@ NEWSYM ProcessVoice816
 
     cmp byte[LowPassFilterType],1
     jne near LPFexit
+    cmp dword[LPFAlpha],256
+    jae near LPFexit
     mov esi,DSPBuffer
     cmp byte[StereoSound],1
     jz  LPFstereo
-    mov ecx, [BufferSizeB]
-    shr ecx,1
+    mov ecx,[BufferSizeB]
+    or ecx,ecx
+    jz near LPFexit
+    push ebp
     mov ebx,[LPFsample1]
+    mov ebp,[LPFAlpha]
 NEWSYM LPFmonoloop
     mov eax,[esi]
-    sar eax,1
+    shl eax,3
+    sub eax,ebx
+    imul eax,ebp
+    sar eax,8
     add ebx,eax
-    mov [esi],ebx
-    add esi,4
-    mov ebx,[esi]
-    sar ebx,1
-    add eax,ebx
+    mov eax,ebx
+    add eax,4
+    sar eax,3
     mov [esi],eax
     add esi,4
     dec ecx
     jnz LPFmonoloop
     mov [LPFsample1],ebx
+    pop ebp
     jmp LPFexit
 
 NEWSYM LPFstereo
-    mov ecx, [BufferSizeB]
-    shr ecx,2
-;    mov ecx, <------------------- # of samples to mix / 4
+    mov ecx,[BufferSizeB]
+    or ecx,ecx
+    jz near LPFexit
+    push ebp
     mov ebx,[LPFsample1]
     mov edx,[LPFsample2]
+    mov ebp,[LPFAlpha]
 
 NEWSYM LPFstereoloop
-    push ecx
     mov eax,[esi]
-    sar eax,1
+    shl eax,3
+    sub eax,ebx
+    imul eax,ebp
+    sar eax,8
     add ebx,eax
-    mov [esi],ebx
-    mov ecx,[esi+4]
-    sar ecx,1
-    add edx,ecx
-    mov [esi+4],edx
-    add esi,8
-    mov ebx,[esi]
-    sar ebx,1
-    add eax,ebx
+    mov eax,ebx
+    add eax,4
+    sar eax,3
     mov [esi],eax
-    mov edx,[esi+4]
-    sar edx,1
-    add ecx,edx
-    mov [esi+4],ecx
+
+    mov eax,[esi+4]
+    shl eax,3
+    sub eax,edx
+    imul eax,ebp
+    sar eax,8
+    add edx,eax
+    mov eax,edx
+    add eax,4
+    sar eax,3
+    mov [esi+4],eax
+
     add esi,8
-    pop ecx
     dec ecx
     jnz LPFstereoloop
     mov [LPFsample1],ebx
     mov [LPFsample2],edx
+    pop ebp
 
 NEWSYM LPFexit
     cmp byte[Surround],1

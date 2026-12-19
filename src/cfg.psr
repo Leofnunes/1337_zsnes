@@ -475,10 +475,9 @@ MusicRelVol db 100
 SoundInterpType db 1
 
 @
-@ Enable Low-Pass Filter (0 = NONE, 1 = Simple, 2 = Dynamic, 3 = Hi-quality)
-@ A low-pass filter improves the bass in the sounds.
-@ This is useful if you have a Subwoofer.
-LowPassFilterType db 0
+@ Enable Low-Pass Filter (0 = NONE, 1 = SNES RC, 2 = Dynamic, 3 = Hi-quality)
+@ SNES RC applies a low-cost 1st-order DAC/RC low-pass calibrated per sample rate.
+LowPassFilterType db 1
 
 #ifdef __MSDOS__
 @

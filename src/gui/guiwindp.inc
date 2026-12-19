@@ -2569,7 +2569,7 @@ GUISoundTextD2 db 'CUBIC SPLINE',0
 GUISoundTextD3 db '8-POINT',0
 
 GUISoundTextE db 'LOWPASS:',0
-GUISoundTextE1 db 'SIMPLE',0
+GUISoundTextE1 db 'SNES RC',0
 GUISoundTextE2 db 'DYNAMIC',0
 GUISoundTextE3 db 'HI QUALITY',0
 
