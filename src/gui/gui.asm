@@ -2223,23 +2223,23 @@ GUIProcReset:
 
 DisplayMenu:
   ; Draw Shadow
-  GUIShadow 5,7,235,21
+  GUIShadow 5,7,255,21
   ; Display Top Border
-  GUIBox 0,1,229,1,71
-  GUIBox 0,2,229,2,70
-  GUIBox 0,3,229,3,69
-  GUIBox 0,4,229,4,68
-  GUIBox 0,5,229,5,67
-  GUIBox 0,6,229,6,66
-  GUIBox 0,7,229,7,65
-  GUIBox 0,8,229,8,64
-  GUIBox 0,9,229,9,65
-  GUIBox 0,10,229,10,66
-  GUIBox 0,11,229,11,67
-  GUIBox 0,12,229,12,68
-  GUIBox 0,13,229,13,69
-  GUIBox 0,14,229,14,70
-  GUIBox 0,15,229,15,71
+  GUIBox 0,1,255,1,71
+  GUIBox 0,2,255,2,70
+  GUIBox 0,3,255,3,69
+  GUIBox 0,4,255,4,68
+  GUIBox 0,5,255,5,67
+  GUIBox 0,6,255,6,66
+  GUIBox 0,7,255,7,65
+  GUIBox 0,8,255,8,64
+  GUIBox 0,9,255,9,65
+  GUIBox 0,10,255,10,66
+  GUIBox 0,11,255,11,67
+  GUIBox 0,12,255,12,68
+  GUIBox 0,13,255,13,69
+  GUIBox 0,14,255,14,70
+  GUIBox 0,15,255,15,71
 
 %ifdef __UNIXSDL__
   GUIShadow 238,9,247,20

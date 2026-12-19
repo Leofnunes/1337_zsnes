@@ -1663,7 +1663,33 @@ static void UpdateWinBlitRect(DWORD HQMode)
    if (FullScreen == 1)
    {
      if (BorderlessFS == 1)
-       SetRect(&rcWindow, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+     {
+       int scrW = GetSystemMetrics(SM_CXSCREEN);
+       int scrH = GetSystemMetrics(SM_CYSCREEN);
+       int targetW = (int)WindowWidth;
+       int targetH = (int)WindowHeight;
+       if (targetW <= 0 || targetH <= 0)
+       {
+         targetW = scrW;
+         targetH = scrH;
+       }
+       else if (targetW > scrW || targetH > scrH)
+       {
+         if (targetW * scrH > targetH * scrW)
+         {
+           targetH = (targetH * scrW) / targetW;
+           targetW = scrW;
+         }
+         else
+         {
+           targetW = (targetW * scrH) / targetH;
+           targetH = scrH;
+         }
+       }
+       int left = (scrW - targetW) / 2;
+       int top  = (scrH - targetH) / 2;
+       SetRect(&rcWindow, left, top, left + targetW, top + targetH);
+     }
      else
        SetRect(&rcWindow, 0, 0, WindowWidth, WindowHeight);
 
@@ -3249,6 +3275,8 @@ void initwinvideo(void)
    }
    else if (!FirstVid && newmode == 0)
    {
+      if (BorderlessFS == 1)
+         clearwin();
       clear_display();
    }
 }
