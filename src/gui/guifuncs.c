@@ -1851,7 +1851,7 @@ void SetMovieForcedLength()
 #ifdef __MSDOS__
 extern unsigned int vesa2_x, vesa2_y, vesa2selec, VidStartDraw;
 extern unsigned short bytesperscanline, resolutn;
-extern unsigned char GUIOn;
+extern unsigned char GUIOn, scanlines, vesa2_rpos;
 
 static unsigned int dos_cached_w = 0, dos_cached_h = 0, dos_cached_srch = 0;
 static unsigned char dos_cached_ratio = 255, dos_cached_mode = 255;
@@ -1859,6 +1859,7 @@ static unsigned int dos_dst_x = 0, dos_dst_y = 0, dos_dst_w = 0, dos_dst_h = 0;
 static unsigned short dos_x_map[4096];
 static unsigned short dos_y_map[2160];
 static unsigned short dos_row_buf[4096];
+static unsigned short dos_scan_buf[4096];
 
 static unsigned int dos_lfb_pitch(void)
 {
@@ -1974,44 +1975,80 @@ void DosBlitVesa2Scaled16(void)
   lfb_row = VidStartDraw + dos_dst_y * pitch + (dos_dst_x << 1);
   prev_sy = 0xFFFFFFFFU;
 
-  for (dy = 0; dy < dos_dst_h; ++dy)
   {
-    unsigned int sy = dos_y_map[dy];
-    if (sy != prev_sy)
+    unsigned char sl_mode = (GUIOn || dos_dst_h < (src_h << 1)) ? 0 : scanlines;
+    unsigned int half_mask = (vesa2_rpos == 10) ? 0x3DEF3DEFU : 0x7BEF7BEFU;
+    if (sl_mode == 1)
     {
-      const unsigned short *srow = src_base + sy * 288U;
-      const unsigned short *xm = dos_x_map;
-      unsigned short *rb = dos_row_buf;
-      unsigned int n = dos_dst_w;
-      while (n >= 4)
-      {
-        rb[0] = srow[xm[0]];
-        rb[1] = srow[xm[1]];
-        rb[2] = srow[xm[2]];
-        rb[3] = srow[xm[3]];
-        rb += 4;
-        xm += 4;
-        n -= 4;
-      }
-      prev_sy = sy;
+      memset(dos_scan_buf, 0, dos_dst_w << 1);
     }
 
+    for (dy = 0; dy < dos_dst_h; ++dy)
     {
-      const unsigned int *src32 = (const unsigned int *)dos_row_buf;
-      unsigned int dst32 = lfb_row;
-      unsigned int count32 = dos_dst_w >> 1;
-      __asm__ __volatile__ (
-        "push %%es\n\t"
-        "movw %w3, %%es\n\t"
-        "cld\n\t"
-        "rep movsl\n\t"
-        "pop %%es"
-        : "+S"(src32), "+D"(dst32), "+c"(count32)
-        : "r"(sel)
-        : "cc", "memory"
-      );
+      unsigned int sy = dos_y_map[dy];
+      unsigned int use_scan = 0;
+      if (sy != prev_sy)
+      {
+        const unsigned short *srow = src_base + sy * 288U;
+        const unsigned short *xm = dos_x_map;
+        unsigned short *rb = dos_row_buf;
+        unsigned int n = dos_dst_w;
+        while (n >= 4)
+        {
+          rb[0] = srow[xm[0]];
+          rb[1] = srow[xm[1]];
+          rb[2] = srow[xm[2]];
+          rb[3] = srow[xm[3]];
+          rb += 4;
+          xm += 4;
+          n -= 4;
+        }
+        if (sl_mode >= 2)
+        {
+          const unsigned int *r32 = (const unsigned int *)dos_row_buf;
+          unsigned int *s32 = (unsigned int *)dos_scan_buf;
+          unsigned int k = dos_dst_w >> 1;
+          if (sl_mode == 3) /* 50% scanlines */
+          {
+            while (k--)
+            {
+              *s32++ = (*r32++ >> 1) & half_mask;
+            }
+          }
+          else /* 25% darkened = 75% brightness */
+          {
+            while (k--)
+            {
+              unsigned int h = (*r32++ >> 1) & half_mask;
+              *s32++ = h + ((h >> 1) & half_mask);
+            }
+          }
+        }
+        prev_sy = sy;
+      }
+
+      if (sl_mode != 0 && ((dy + 1 < dos_dst_h && dos_y_map[dy + 1] != sy) || dy + 1 == dos_dst_h))
+      {
+        use_scan = 1;
+      }
+
+      {
+        const unsigned int *src32 = (const unsigned int *)(use_scan ? dos_scan_buf : dos_row_buf);
+        unsigned int dst32 = lfb_row;
+        unsigned int count32 = dos_dst_w >> 1;
+        __asm__ __volatile__ (
+          "push %%es\n\t"
+          "movw %w3, %%es\n\t"
+          "cld\n\t"
+          "rep movsl\n\t"
+          "pop %%es"
+          : "+S"(src32), "+D"(dst32), "+c"(count32)
+          : "r"(sel)
+          : "cc", "memory"
+        );
+      }
+      lfb_row += pitch;
     }
-    lfb_row += pitch;
   }
 }
 #endif

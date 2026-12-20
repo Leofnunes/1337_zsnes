@@ -365,6 +365,10 @@ KitchenSyncPAL db 0
 UseOpenGLWin db 0
 @ Use Bilinear Filtering in OpenGL Renderer (0 = Nearest, 1 = Bilinear)
 GLBilinear db 1
+@ Use Integer Scaling in OpenGL Renderer (0 = Off, 1 = On)
+GLIntegerScale db 0
+@ Windows Audio Output Device Index (0 = Primary Sound Driver)
+WinAudioDev db 0
 @ Windows Display Mode (0 = Windowed, 1 = Borderless Fullscreen, 2 = Fullscreen)
 WinDisplayMode db 0
 @ Last Fullscreen Display Mode for Alt+Enter toggle (1 = Borderless FS, 2 = Fullscreen)

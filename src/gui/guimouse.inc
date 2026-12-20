@@ -2603,6 +2603,12 @@ DisplayGUIVideoClick:
   cmp byte[UseOpenGLWin],1
   jne .noglbilinearclick
   GUIClickCButton 18,90,byte[GLBilinear]
+  GUIClickArea 18,100,145,108,.noglintclick
+  xor byte[GLIntegerScale],1
+  pushad
+  call WinRefreshBlitRect
+  popad
+.noglintclick
 .noglbilinearclick
   cmp byte[RendererRestartPending],1
   jne .norestartclick
@@ -2880,6 +2886,13 @@ DisplayGUISoundClick:
   mov al,[sampratenext+eax]
   mov [SoundQuality],al
 .nosrate
+%ifdef __WIN32__
+  GUIClickArea 80,101,195,109,.noaudiodev
+  pushad
+  call WinAudioDevCycle
+  popad
+.noaudiodev
+%endif
   GUIClickArea 15,129,115,133,{near .nomovebar}
   sub eax,15
   mov [MusicRelVol],al

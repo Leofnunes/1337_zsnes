@@ -223,6 +223,112 @@ static lpDirectDrawCreateEx pDirectDrawCreateEx;
 typedef HRESULT (WINAPI* lpDirectSoundCreate8)(LPCGUID pcGuidDevice, LPDIRECTSOUND8 *ppDS8, LPUNKNOWN pUnkOuter);
 static lpDirectSoundCreate8 pDirectSoundCreate8;
 
+typedef HRESULT (WINAPI* lpDirectSoundEnumerateA)(LPDSENUMCALLBACKA pDSEnumCallback, LPVOID pContext);
+static lpDirectSoundEnumerateA pDirectSoundEnumerateA = NULL;
+
+#define MAX_AUDIO_DEVS 16
+static GUID s_audioGuids[MAX_AUDIO_DEVS];
+static BOOL s_audioHasGuid[MAX_AUDIO_DEVS];
+static char s_audioNames[MAX_AUDIO_DEVS][20];
+static int  s_audioDevCount = 1;
+extern "C" char WinAudioDevText[20] = "PRIMARY";
+
+static void SanitizeZFontStr(const char *src, char *dst, int maxLen)
+{
+   int o = 0;
+   if (!src) src = "UNKNOWN";
+   while (*src && o < maxLen)
+   {
+      unsigned char c = (unsigned char)*src++;
+      if (c >= 'a' && c <= 'z') c = (unsigned char)(c - 'a' + 'A');
+      if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+          c == ' ' || c == '-' || c == '.' || c == '/' || c == ':')
+      {
+         if (c == ' ' && (o == 0 || dst[o - 1] == ' ')) continue;
+         dst[o++] = (char)c;
+      }
+      else if (c == '(' || c == '[')
+      {
+         if (o > 0 && dst[o - 1] != ' ') dst[o++] = ' ';
+      }
+   }
+   while (o > 0 && dst[o - 1] == ' ') o--;
+   if (o == 0)
+   {
+      strcpy(dst, "AUDIO DEV");
+      return;
+   }
+   dst[o] = 0;
+}
+
+static BOOL CALLBACK DSEnumCallback(LPGUID lpGuid, LPCSTR lpcstrDesc, LPCSTR lpcstrModule, LPVOID lpContext)
+{
+   (void)lpcstrModule;
+   (void)lpContext;
+   if (!lpGuid) return TRUE;
+   if (s_audioDevCount >= MAX_AUDIO_DEVS) return FALSE;
+   s_audioGuids[s_audioDevCount] = *lpGuid;
+   s_audioHasGuid[s_audioDevCount] = TRUE;
+   SanitizeZFontStr(lpcstrDesc, s_audioNames[s_audioDevCount], 18);
+   s_audioDevCount++;
+   return TRUE;
+}
+
+static void EnumerateAudioDevices()
+{
+   strcpy(s_audioNames[0], "PRIMARY");
+   s_audioHasGuid[0] = FALSE;
+   s_audioDevCount = 1;
+   if (pDirectSoundEnumerateA)
+   {
+      pDirectSoundEnumerateA(DSEnumCallback, NULL);
+   }
+   if (WinAudioDev >= (BYTE)s_audioDevCount)
+   {
+      WinAudioDev = 0;
+   }
+   strcpy(WinAudioDevText, s_audioNames[WinAudioDev]);
+}
+
+// Dynamic XInput (Win98SE-safe: loaded via LoadLibraryA at runtime, zero IAT imports)
+typedef struct _Z_XINPUT_GAMEPAD {
+   WORD  wButtons;
+   BYTE  bLeftTrigger;
+   BYTE  bRightTrigger;
+   SHORT sThumbLX;
+   SHORT sThumbLY;
+   SHORT sThumbRX;
+   SHORT sThumbRY;
+} Z_XINPUT_GAMEPAD;
+
+typedef struct _Z_XINPUT_STATE {
+   DWORD dwPacketNumber;
+   Z_XINPUT_GAMEPAD Gamepad;
+} Z_XINPUT_STATE;
+
+typedef DWORD (WINAPI *PFN_XInputGetState)(DWORD dwUserIndex, Z_XINPUT_STATE *pState);
+static HMODULE hM_xinput = NULL;
+static PFN_XInputGetState pXInputGetState = NULL;
+static BOOL s_xiConnected[4] = { FALSE, FALSE, FALSE, FALSE };
+static BYTE s_xiRetry[4] = { 0, 0, 0, 0 };
+
+static void InitXInput()
+{
+   static const char *dlls[3] = { "xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll" };
+   if (pXInputGetState) return;
+   for (int i = 0; i < 3; i++)
+   {
+      hM_xinput = LoadLibraryA(dlls[i]);
+      if (hM_xinput)
+      {
+         pXInputGetState = (PFN_XInputGetState)GetProcAddress(hM_xinput, "XInputGetState");
+         if (pXInputGetState) return;
+         FreeLibrary(hM_xinput);
+         hM_xinput = NULL;
+      }
+   }
+}
+
 static void ReleaseOpenGL();
 static void RenderOpenGLScreen();
 static void UpdateWinBlitRect(DWORD HQMode);
@@ -369,6 +475,12 @@ extern "C" void FreeDirectX()
       FreeLibrary(hM_opengl32);
       hM_opengl32 = NULL;
    }
+   if (hM_xinput)
+   {
+      FreeLibrary(hM_xinput);
+      hM_xinput = NULL;
+      pXInputGetState = NULL;
+   }
    FreeLibrary(hM_dsound);
    FreeLibrary(hM_ddraw);
    FreeLibrary(hM_dinput8);
@@ -442,6 +554,10 @@ extern "C" void ImportDirectX()
       MessageBox(NULL, err, "Error", MB_ICONERROR);
       DXLoadError();
    }
+
+   pDirectSoundEnumerateA = (lpDirectSoundEnumerateA) GetProcAddress(hM_dsound, "DirectSoundEnumerateA");
+   EnumerateAudioDevices();
+   InitXInput();
 }
 
 // milliseconds per world update
@@ -750,6 +866,12 @@ void ExitFunction()
    ReleaseDirectSound();
    ReleaseOpenGL();
    ReleaseDirectDraw();
+   if (hM_xinput)
+   {
+      FreeLibrary(hM_xinput);
+      hM_xinput = NULL;
+      pXInputGetState = NULL;
+   }
    FreeLibrary(hM_dsound);
    FreeLibrary(hM_ddraw);
    FreeLibrary(hM_dinput8);
@@ -1181,9 +1303,24 @@ BOOL InitSound()
 
    if (soundon == 0) return FALSE;
 
-   if (DS_OK == pDirectSoundCreate8(NULL, &lpDirectSound,NULL))
+   LPCGUID devGuid = NULL;
+   if (WinAudioDev < (BYTE)s_audioDevCount && s_audioHasGuid[WinAudioDev])
    {
-      lpDirectSound->Initialize(NULL);
+      devGuid = &s_audioGuids[WinAudioDev];
+   }
+
+   HRESULT hr = pDirectSoundCreate8(devGuid, &lpDirectSound, NULL);
+   if (hr != DS_OK && devGuid != NULL)
+   {
+      devGuid = NULL;
+      WinAudioDev = 0;
+      strcpy(WinAudioDevText, s_audioNames[0]);
+      hr = pDirectSoundCreate8(NULL, &lpDirectSound, NULL);
+   }
+
+   if (DS_OK == hr)
+   {
+      lpDirectSound->Initialize(devGuid);
 
       if (PrimaryBuffer)
       {
@@ -1241,6 +1378,28 @@ BOOL ReInitSound()
 
    SoundEnabled = 0;
    return SetupSoundFormatAndStart();
+}
+
+extern "C" void WinAudioDevCycle(void)
+{
+   if (s_audioDevCount <= 1)
+   {
+      EnumerateAudioDevices();
+   }
+   if (s_audioDevCount > 1)
+   {
+      WinAudioDev = (BYTE)((WinAudioDev + 1) % s_audioDevCount);
+   }
+   else
+   {
+      WinAudioDev = 0;
+   }
+   strcpy(WinAudioDevText, s_audioNames[WinAudioDev]);
+   if (soundon)
+   {
+      ReleaseDirectSound();
+      InitSound();
+   }
 }
 
 BOOL FAR PASCAL InitJoystickInput(LPCDIDEVICEINSTANCE pdinst, LPVOID pvRef)
@@ -1781,6 +1940,57 @@ static void UpdateWinBlitRect(DWORD HQMode)
 
    if (CheckTVRatioReq())
      KeepTVRatio();
+
+   if (GLActive && GLIntegerScale)
+   {
+      int availW = rcWindow.right - rcWindow.left;
+      int availH = rcWindow.bottom - rcWindow.top;
+      int baseH = (resolutn >= 224 && resolutn <= 240) ? (int)resolutn : 224;
+      int baseW = 256;
+      if (availW >= baseW && availH >= baseH)
+      {
+         int scale = availH / baseH;
+         if (!CheckTVRatioReq() || Keep4_3Ratio == 2)
+         {
+            int scaleW = availW / baseW;
+            if (scaleW < scale) scale = scaleW;
+            if (scale >= 1)
+            {
+               int targetW = baseW * scale;
+               int targetH = baseH * scale;
+               rcWindow.left += (availW - targetW) / 2;
+               rcWindow.right = rcWindow.left + targetW;
+               rcWindow.top += (availH - targetH) / 2;
+               rcWindow.bottom = rcWindow.top + targetH;
+            }
+         }
+         else
+         {
+            int num = 4, den = 3;
+            if (Keep4_3Ratio == 3) { num = 16; den = 10; }
+            else if (Keep4_3Ratio == 4) { num = 16; den = 9; }
+            while (scale > 1 && ((baseH * scale * num) / den) > availW)
+            {
+               scale--;
+            }
+            if (scale >= 1)
+            {
+               int targetH = baseH * scale;
+               int targetW = (targetH * num) / den;
+               if (targetW > availW) targetW = availW;
+               rcWindow.left += (availW - targetW) / 2;
+               rcWindow.right = rcWindow.left + targetW;
+               rcWindow.top += (availH - targetH) / 2;
+               rcWindow.bottom = rcWindow.top + targetH;
+            }
+         }
+      }
+   }
+}
+
+extern "C" void WinRefreshBlitRect(void)
+{
+   UpdateWinBlitRect(GetActiveHQMode());
 }
 
 extern "C" unsigned char MMXSupport;
@@ -4331,6 +4541,63 @@ void WinUpdateDevices()
          for(j=0; j<32; j++)
          {
             keys[0x100 + i * 32 + j] = 0;
+         }
+      }
+   }
+
+   // Dynamic XInput polling with throttled hot-plug (disconnected slots polled ~1 Hz)
+   if (pXInputGetState)
+   {
+      for (DWORD xi = 0; xi < 4; xi++)
+      {
+         if (!s_xiConnected[xi])
+         {
+            if (s_xiRetry[xi] > 0)
+            {
+               s_xiRetry[xi]--;
+               continue;
+            }
+         }
+         Z_XINPUT_STATE xstate;
+         if (pXInputGetState(xi, &xstate) == ERROR_SUCCESS)
+         {
+            s_xiConnected[xi] = TRUE;
+            s_xiRetry[xi] = 0;
+            int base = 0x100 + (int)xi * 32;
+            WORD b = xstate.Gamepad.wButtons;
+
+            // D-Pad + Left Stick (deadzone 7849)
+            if ((b & 0x0008) || xstate.Gamepad.sThumbLX >  7849) keys[base + 0] = 1; // Right
+            if ((b & 0x0004) || xstate.Gamepad.sThumbLX < -7849) keys[base + 1] = 1; // Left
+            if ((b & 0x0002) || xstate.Gamepad.sThumbLY < -7849) keys[base + 2] = 1; // Down
+            if ((b & 0x0001) || xstate.Gamepad.sThumbLY >  7849) keys[base + 3] = 1; // Up
+
+            // Independent Analog Triggers (LT & RT) -> Z axes + dedicated buttons 10/11
+            if (xstate.Gamepad.bRightTrigger > 30) { keys[base + 4] = 1; keys[base + 27] = 1; }
+            if (xstate.Gamepad.bLeftTrigger  > 30) { keys[base + 5] = 1; keys[base + 26] = 1; }
+
+            // Right Stick (deadzone 8689)
+            if (xstate.Gamepad.sThumbRX >  8689) keys[base + 6] = 1;
+            if (xstate.Gamepad.sThumbRX < -8689) keys[base + 7] = 1;
+            if (xstate.Gamepad.sThumbRY < -8689) keys[base + 8] = 1;
+            if (xstate.Gamepad.sThumbRY >  8689) keys[base + 9] = 1;
+
+            // 10 Standard Buttons: A, B, X, Y, LB, RB, Back, Start, LS, RS
+            if (b & 0x1000) keys[base + 16] = 1; // A
+            if (b & 0x2000) keys[base + 17] = 1; // B
+            if (b & 0x4000) keys[base + 18] = 1; // X
+            if (b & 0x8000) keys[base + 19] = 1; // Y
+            if (b & 0x0100) keys[base + 20] = 1; // LB
+            if (b & 0x0200) keys[base + 21] = 1; // RB
+            if (b & 0x0020) keys[base + 22] = 1; // Back
+            if (b & 0x0010) keys[base + 23] = 1; // Start
+            if (b & 0x0040) keys[base + 24] = 1; // Left Thumb
+            if (b & 0x0080) keys[base + 25] = 1; // Right Thumb
+         }
+         else
+         {
+            s_xiConnected[xi] = FALSE;
+            s_xiRetry[xi] = 60;
          }
       }
    }

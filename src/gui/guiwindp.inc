@@ -2253,8 +2253,9 @@ DisplayGUIVideo:
   jne .noglopts
   GUIDisplayTextY 5,13,80,GUIVideoTextR5
   GUIDisplayCheckboxu 5,18,90,GLBilinear,GUIVideoTextR4,0
-  GUIDisplayText 5,18,112,GUIVideoTextR6
-  GUIDisplayText 5,18,121,GUIVideoTextR7
+  GUIDisplayCheckboxu 5,18,100,GLIntegerScale,GUIVideoTextR13,0
+  GUIDisplayText 5,18,116,GUIVideoTextR6
+  GUIDisplayText 5,18,125,GUIVideoTextR7
 .noglopts
   GUIDisplayTextY 5,13,142,GUIVideoTextR8
   GUIDisplayText 5,18,152,GUIVideoTextR9
@@ -2371,6 +2372,7 @@ GUIVideoTextR9 db 'VIEWPORT-ALIGNED AT ALL',0
 GUIVideoTextR10 db 'WINDOWED & FULLSCREEN SIZES',0
 GUIVideoTextR11 db 'RESTART TO APPLY',0
 GUIVideoTextR12 db 'RESTART NOW',0
+GUIVideoTextR13 db 'INTEGER SCALING',0
 %endif
 
 GUIVideoTextB1 db 'VIDEO FILTERS:',0     ; Filters.Exclusive
@@ -2545,6 +2547,11 @@ DisplayGUISound:                     ; Sound Related Options
   mov [GUITemp],eax
   GUIDisplayTextG 6,23,104,[GUITemp]
 .nosrate
+%ifdef __WIN32__
+  GUIDisplayTextY 6,80,93,GUISoundTextDev
+  GUIDisplayBBox 6,80,101,195,109,167
+  GUIDisplayTextG 6,83,104,WinAudioDevText
+%endif
 
   GUIDisplayTextY 6,6,116,GUISoundTextC
   GUIDrawSlider 6,15,100,131,MusicRelVol,GUISoundTextC1,VolslidSet,VolslidText
@@ -2559,6 +2566,7 @@ GUISoundTextA4 db 'REVERSE STEREO CHANNELS',0
 GUISoundTextA5 db 'SIMULATE SURROUND SOUND',0
 GUISoundTextA6 db 'FORCE 8-BIT OUTPUT',0        ; DOS Only
 GUISoundTextA7 db 'USE PRIMARY BUFFER',0        ; Win Only
+GUISoundTextDev db 'OUTPUT DEVICE:',0           ; Win Only
 
 GUISoundTextB db 'SAMPLING RATE:',0
 GUISoundTextB0 db 'N/A',0

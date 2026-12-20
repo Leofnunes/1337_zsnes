@@ -137,7 +137,8 @@ EXTSYM initDirectDraw,RendererRestartPending,UpdateRendererRestartFlag,RestartEm
 EXTSYM CheckScreenSaver,MouseWheel,TrapMouseCursor,AllowMultipleInst,TripleBufferWin
 EXTSYM HighPriority,DisableScreenSaver,SaveMainWindowPos,PrimaryBuffer
 EXTSYM CBBuffer,CBLength,PasteClipBoard,ctrlptr,PauseFocusChange
-EXTSYM UseOpenGLWin,GLBilinear,WinDisplayMode,PrevFSDisplayMode,WinAllowFilters
+EXTSYM UseOpenGLWin,GLBilinear,GLIntegerScale,WinDisplayMode,PrevFSDisplayMode,WinAllowFilters
+EXTSYM WinRefreshBlitRect,WinAudioDev,WinAudioDevText,WinAudioDevCycle
 %elifdef __MSDOS__
 EXTSYM dssel,SetInputDevice209,initvideo2,Force8b,SBHDMA,vibracard,smallscreenon
 EXTSYM pl1p209,pl2p209,pl3p209,pl4p209,pl5p209,SidewinderFix,Triplebufen,ScreenScale
