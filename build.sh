@@ -40,9 +40,10 @@ build_dos() {
   clean_psr_headers
   make -f makefile.ms -j"$JOBS" PLATFORM=dos-cross \
     CFLAGSORIG="-march=i586 -ffast-math -fomit-frame-pointer -fno-unroll-loops -fno-strict-aliasing -Wall -Wno-unused -I. -I$DPREFIX/include" \
+    ZNET_CFLAGS="-DWATT32 -I$DPREFIX/include/watt" \
     DEBUGGER=no \
     STRIP="-s" \
-    LIBSORIG="-L$DPREFIX/lib -lz -lpng"
+    LIBSORIG="-L$DPREFIX/lib -lz -lpng -lwatt"
   cp -f zsnes.exe "$DIST_DIR/zsnes.exe"
   echo "OK: $DIST_DIR/zsnes.exe"
 }

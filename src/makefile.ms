@@ -329,6 +329,11 @@ zstate${OE}: zstate.c asm_call.h cfg${OE} gblvars.h numconv.h zpath.h \
 ztime${OE}: ztime.asm
 ztimec${OE}: ztimec.c
 
+ifneq (${ENV},msvc)
+${NETDIR}/znet${OE}: ${NETDIR}/znet.c ${NETDIR}/znet.h
+	${CC} ${COPT} ${CFLAGS} ${ZNET_CFLAGS} -o $@ -c $<
+endif
+
 ${CHIPDIR}/7110proc${OE}: ${CHIPDIR}/7110proc.asm macros.mac \
 	${CPUDIR}/regs.mac ${CPUDIR}/regsw.mac
 ${CHIPDIR}/c4emu${OE}: ${CHIPDIR}/c4emu.c

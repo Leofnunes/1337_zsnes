@@ -3,7 +3,7 @@ Copyright (C) 1997-2007 ZSNES Team / 1337_zsnes Contributors
 
 Lightweight, portable 5-player UDP star-topology lockstep netplay + lobby + chat.
 - Win32 backend: Winsock 1.1/2.0 (wsock32.lib) — Win95/98SE through Win11
-- DOS backend: stubbed transport interface ready for Watt-32 packet drivers
+- DOS backend: Watt-32 BSD UDP sockets over packet drivers (with safe stub fallback)
 */
 
 #include "znet.h"
@@ -495,9 +495,161 @@ static int znet_sock_recv(uint32_t *ip_out, uint16_t *port_out, uint8_t *buf, in
   return n;
 }
 
-#else /* __MSDOS__ / Watt-32 stub */
+#elif defined(__MSDOS__) && defined(WATT32)
 
 #include <time.h>
+#include <tcp.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <sys/ioctl.h>
+
+static int  s_sock = -1;
+static int  s_watt_ok = 0;
+static int  s_watt_tried = 0;
+static char s_init_err[36] = "";
+static uint8_t s_dos_prev[128];
+
+static uint32_t znet_now_ms(void) {
+  unsigned long long div = CLOCKS_PER_SEC ? (unsigned long long)CLOCKS_PER_SEC : 1ULL;
+  return (uint32_t)(((unsigned long long)clock() * 1000ULL) / div);
+}
+
+static void znet_idle_wait(void) {
+  if (s_watt_ok) tcp_tick(NULL);
+}
+
+static int znet_transport_available(void) { return 1; }
+
+static int znet_sock_init(void) {
+  int rc;
+  if (s_watt_ok) return 1;
+  if (s_watt_tried) return 0;
+  s_watt_tried = 1;
+  _watt_do_exit = 0;
+  survive_bootp = 1;
+  rc = sock_init();
+  if (rc != 0) {
+    const char *msg = sock_init_err(rc);
+    if (!msg || !msg[0]) msg = "NO PACKET DRIVER";
+    znet_copy_safe(s_init_err, sizeof(s_init_err), msg);
+    return 0;
+  }
+  s_watt_ok = 1;
+  s_init_err[0] = '\0';
+  return 1;
+}
+
+static int znet_sock_open(uint16_t bind_port) {
+  struct sockaddr_in addr;
+  int nonblock = 1;
+  if (!znet_sock_init()) return 0;
+  if (s_sock >= 0) { closesocket(s_sock); s_sock = -1; }
+  s_sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+  if (s_sock < 0) {
+    znet_copy_safe(s_init_err, sizeof(s_init_err), "SOCKET OPEN FAILED");
+    return 0;
+  }
+  memset(&addr, 0, sizeof(addr));
+  addr.sin_family = AF_INET;
+  addr.sin_addr.s_addr = htonl(INADDR_ANY);
+  addr.sin_port = htons(bind_port);
+  if (bind(s_sock, (struct sockaddr *)&addr, sizeof(addr)) != 0 ||
+      ioctlsocket(s_sock, FIONBIO, &nonblock) != 0) {
+    closesocket(s_sock);
+    s_sock = -1;
+    znet_copy_safe(s_init_err, sizeof(s_init_err), "PORT BIND FAILED");
+    return 0;
+  }
+  return 1;
+}
+
+static void znet_sock_close(void) {
+  if (s_sock >= 0) { closesocket(s_sock); s_sock = -1; }
+}
+
+static uint32_t znet_parse_ip(const char *ipstr) {
+  unsigned long a = inet_addr(ipstr);
+  return (a == INADDR_NONE) ? 0 : (uint32_t)a;
+}
+
+static int znet_sock_send(uint32_t ip_net, uint16_t port_host, const uint8_t *buf, int len) {
+  struct sockaddr_in to;
+  if (s_sock < 0) return -1;
+  memset(&to, 0, sizeof(to));
+  to.sin_family = AF_INET;
+  to.sin_addr.s_addr = ip_net;
+  to.sin_port = htons(port_host);
+  return sendto(s_sock, (const char *)buf, len, 0, (struct sockaddr *)&to, sizeof(to));
+}
+
+static int znet_sock_recv(uint32_t *ip_out, uint16_t *port_out, uint8_t *buf, int max_len) {
+  struct sockaddr_in from;
+  int fromlen = sizeof(from);
+  int n;
+  if (s_sock < 0) return 0;
+  tcp_tick(NULL);
+  n = recvfrom(s_sock, (char *)buf, max_len, 0, (struct sockaddr *)&from, &fromlen);
+  if (n <= 0) return 0;
+  if (ip_out) *ip_out = (uint32_t)from.sin_addr.s_addr;
+  if (port_out) *port_out = (uint16_t)ntohs(from.sin_port);
+  return n;
+}
+
+static char znet_dos_scancode_to_char(int sc, int shift) {
+  switch (sc) {
+    case 2:  return '1';
+    case 3:  return '2';
+    case 4:  return '3';
+    case 5:  return '4';
+    case 6:  return '5';
+    case 7:  return '6';
+    case 8:  return shift ? '&' : '7';
+    case 9:  return '8';
+    case 10: return shift ? '[' : '9';
+    case 11: return shift ? ']' : '0';
+    case 12: return shift ? '_' : '-';
+    case 16: return 'Q';
+    case 17: return 'W';
+    case 18: return 'E';
+    case 19: return 'R';
+    case 20: return 'T';
+    case 21: return 'Y';
+    case 22: return 'U';
+    case 23: return 'I';
+    case 24: return 'O';
+    case 25: return 'P';
+    case 26: return '[';
+    case 27: return ']';
+    case 30: return 'A';
+    case 31: return 'S';
+    case 32: return 'D';
+    case 33: return 'F';
+    case 34: return 'G';
+    case 35: return 'H';
+    case 36: return 'J';
+    case 37: return 'K';
+    case 38: return 'L';
+    case 39: return ':';
+    case 44: return 'Z';
+    case 45: return 'X';
+    case 46: return 'C';
+    case 47: return 'V';
+    case 48: return 'B';
+    case 49: return 'N';
+    case 50: return 'M';
+    case 51: return shift ? '<' : ' ';
+    case 52: return shift ? '>' : '.';
+    case 53: return '/';
+    case 57: return ' ';
+    default: return 0;
+  }
+}
+
+#else /* __MSDOS__ stub (when built without Watt-32) */
+
+#include <time.h>
+static char s_init_err[36] = "";
 static uint32_t znet_now_ms(void) {
   return (uint32_t)((clock() * 1000UL) / (CLOCKS_PER_SEC ? CLOCKS_PER_SEC : 1));
 }
@@ -1085,6 +1237,45 @@ static void znet_poll_ingame_chat(void) {
   snprintf(s_chat_osd, sizeof(s_chat_osd), "> %s_", ZNetChatInput);
   Msgptr = s_chat_osd;
   MessageOn = 4;
+#elif defined(__MSDOS__) && defined(WATT32) && !defined(ZNET_STANDALONE)
+  int len = (int)strlen(ZNetChatInput);
+  int shift = (pressed[42] || pressed[54]) ? 1 : 0;
+  int sc;
+  for (sc = 1; sc < 60; sc++) {
+    uint8_t cur = pressed[sc] ? 1 : 0;
+    uint8_t prev = s_dos_prev[sc];
+    s_dos_prev[sc] = cur;
+    if (!cur || prev) continue;
+    if (sc == 1) { /* ESC: cancel */
+      ZNetChatOpen = 0;
+      ZNetChatInput[0] = '\0';
+      pressed[1] = 2;
+      return;
+    }
+    if (sc == 28) { /* ENTER: send */
+      if (len > 0) {
+        znet_send_chat_pkt((int)ZNetLocalSlot + 1, ZNetChatInput, -1);
+        znet_push_chat((int)ZNetLocalSlot + 1, ZNetChatInput);
+      }
+      ZNetChatOpen = 0;
+      ZNetChatInput[0] = '\0';
+      return;
+    }
+    if (sc == 14) { /* BACKSPACE */
+      if (len > 0) ZNetChatInput[--len] = '\0';
+      continue;
+    }
+    if (len < 30) {
+      char c = znet_dos_scancode_to_char(sc, shift);
+      if (c != 0) {
+        ZNetChatInput[len++] = c;
+        ZNetChatInput[len] = '\0';
+      }
+    }
+  }
+  snprintf(s_chat_osd, sizeof(s_chat_osd), "> %s_", ZNetChatInput);
+  Msgptr = s_chat_osd;
+  MessageOn = 4;
 #endif
 }
 
@@ -1096,7 +1287,14 @@ void ZNetHost(void) {
   ZNetStop();
   if (!znet_transport_available()) { znet_set_status("DOS: WATT-32 NOT LINKED"); return; }
   if (NetDelay > ZNET_MAX_DELAY) NetDelay = ZNET_MAX_DELAY;
-  if (!znet_sock_open(port)) { znet_set_status("PORT BIND FAILED"); return; }
+  if (!znet_sock_open(port)) {
+#if defined(__MSDOS__)
+    znet_set_status(s_init_err[0] ? s_init_err : "PORT BIND FAILED");
+#else
+    znet_set_status("PORT BIND FAILED");
+#endif
+    return;
+  }
 
   memset(s_peers, 0, sizeof(s_peers));
   znet_refresh_local_rom();
@@ -1119,7 +1317,14 @@ void ZNetJoin(void) {
   ip = znet_parse_ip(NetIP);
   if (ip == 0) { znet_set_status("INVALID IP ADDRESS"); return; }
   if (NetDelay > ZNET_MAX_DELAY) NetDelay = ZNET_MAX_DELAY;
-  if (!znet_sock_open(0)) { znet_set_status("SOCKET OPEN FAILED"); return; }
+  if (!znet_sock_open(0)) {
+#if defined(__MSDOS__)
+    znet_set_status(s_init_err[0] ? s_init_err : "SOCKET OPEN FAILED");
+#else
+    znet_set_status("SOCKET OPEN FAILED");
+#endif
+    return;
+  }
 
   memset(s_peers, 0, sizeof(s_peers));
   znet_refresh_local_rom();
@@ -1210,6 +1415,11 @@ void ZNetOpenInGameChat(void) {
   if (!ZNetActive || ZNetState != ZNET_STATE_PLAYING) return;
 #if defined(__WIN32__) && !defined(ZNET_STANDALONE)
   CurKeyReadPos = CurKeyPos;
+#elif defined(__MSDOS__) && defined(WATT32) && !defined(ZNET_STANDALONE)
+  {
+    int i;
+    for (i = 0; i < 128; i++) s_dos_prev[i] = pressed[i] ? 1 : 0;
+  }
 #endif
   ZNetChatInput[0] = '\0';
   ZNetChatOpen = 1;

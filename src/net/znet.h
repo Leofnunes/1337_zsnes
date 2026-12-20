@@ -3,7 +3,7 @@ Copyright (C) 1997-2007 ZSNES Team / 1337_zsnes Contributors
 
 Lightweight, portable 5-player UDP star-topology lockstep netplay + lobby + chat.
 - Win32 backend: Winsock 1.1/2.0 (wsock32.lib) — Win95/98SE through Win11
-- DOS backend: stubbed transport interface ready for Watt-32 packet drivers
+- DOS backend: Watt-32 BSD UDP sockets over packet drivers (with safe stub fallback)
 - Zero heap allocations during gameplay; fixed 32-frame ring buffers
 - Supports P1 (Host) + P2..P5 (Clients) with automatic Multitap for 3+ players
 - Synchronized Reset, Menu-open heartbeats (no timeout), Lobby + in-game T chat
