@@ -498,6 +498,7 @@ static int znet_sock_recv(uint32_t *ip_out, uint16_t *port_out, uint8_t *buf, in
 #elif defined(__MSDOS__) && defined(WATT32)
 
 #include <time.h>
+#include <dpmi.h>
 #include <tcp.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -516,7 +517,7 @@ static uint32_t znet_now_ms(void) {
 }
 
 static void znet_idle_wait(void) {
-  if (s_watt_ok) tcp_tick(NULL);
+  __dpmi_yield();
 }
 
 static int znet_transport_available(void) { return 1; }
@@ -588,7 +589,7 @@ static int znet_sock_recv(uint32_t *ip_out, uint16_t *port_out, uint8_t *buf, in
   int fromlen = sizeof(from);
   int n;
   if (s_sock < 0) return 0;
-  tcp_tick(NULL);
+  /* Watt-32 udp_receive() already calls tcp_tick(sk) and WATT_YIELD(). */
   n = recvfrom(s_sock, (char *)buf, max_len, 0, (struct sockaddr *)&from, &fromlen);
   if (n <= 0) return 0;
   if (ip_out) *ip_out = (uint32_t)from.sin_addr.s_addr;
