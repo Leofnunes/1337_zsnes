@@ -124,7 +124,7 @@ EXTSYM GUIJT_currentviewloc,GUIJT_currentcursloc,GUIJT_entries,ScreenShotFormat
 EXTSYM GUIJT_offset,GUIJT_viewable,GUIGenericJumpTo,SSAutoFire,SSPause
 EXTSYM ZNetActive,ZNetState,ZNetIsHost,ZNetNeedReset,ZNetStatusText
 EXTSYM NetIP,NetPort,NetDelay,ZNetHost,ZNetJoin,ZNetStop
-EXTSYM ZNetDelayDec,ZNetDelayInc,ZNetPollGUI
+EXTSYM ZNetDelayDec,ZNetDelayInc,ZNetPollGUI,ZNetColdReset
 
 %ifdef __UNIXSDL__
 EXTSYM numlockptr

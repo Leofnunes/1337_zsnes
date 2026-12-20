@@ -3441,6 +3441,9 @@ DisplayNetOptns:
   cmp byte[ZNetNeedReset],1
   jne .no_net_reset
   mov byte[ZNetNeedReset],0
+  pushad
+  call ZNetColdReset
+  popad
   call GUIDoReset
   ret
 .no_net_reset

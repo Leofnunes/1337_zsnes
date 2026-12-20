@@ -47,6 +47,13 @@ extern unsigned char romloadskip;
 extern unsigned char romispal;
 extern unsigned int CRC32;
 extern unsigned char wramdataa[65536];
+extern unsigned char ram7fa[65536];
+extern unsigned char *vram;
+extern unsigned char DSPMem[256];
+extern unsigned int JoyAOrig, JoyBOrig, JoyCOrig, JoyDOrig, JoyEOrig;
+extern unsigned int JoyANow, JoyBNow, JoyCNow, JoyDNow, JoyENow;
+extern unsigned char GUIReset;
+extern void clearSPCRAM(void);
 extern char *Msgptr;
 extern unsigned int MessageOn;
 extern unsigned char EMUPause;
@@ -418,11 +425,15 @@ static void znet_store_remote_input(uint32_t f, uint16_t pad, uint8_t has_chk, u
 }
 
 static void znet_check_desync(uint32_t frame, uint32_t local_chk, uint32_t remote_chk) {
-  (void)frame;
   if (!s_desynced && local_chk != remote_chk) {
+    char msg[40];
     s_desynced = 1;
-    znet_set_status("DESYNC DETECTED!");
-    znet_show_osd("NETPLAY DESYNC DETECTED!", 360);
+    snprintf(msg, sizeof(msg), "DESYNC F:%u %04X/%04X",
+             (unsigned int)frame,
+             (unsigned int)(local_chk & 0xFFFFu),
+             (unsigned int)(remote_chk & 0xFFFFu));
+    znet_set_status(msg);
+    znet_show_osd(msg, 480);
   }
 }
 
@@ -653,6 +664,19 @@ void ZNetDelayDec(void) {
 
 void ZNetDelayInc(void) {
   if (NetDelay < ZNET_MAX_DELAY) NetDelay++;
+}
+
+void ZNetColdReset(void) {
+#ifndef ZNET_STANDALONE
+  clearSPCRAM();
+  memset(wramdataa, 0x55, 65536);
+  memset(ram7fa, 0x55, 65536);
+  if (vram) memset(vram, 0, 65536);
+  memset(DSPMem, 0, 256);
+  JoyAOrig = JoyBOrig = JoyCOrig = JoyDOrig = JoyEOrig = 0;
+  JoyANow = JoyBNow = JoyCNow = JoyDNow = JoyENow = 0;
+  GUIReset = 0;
+#endif
 }
 
 void ZNetPollGUI(void) {
