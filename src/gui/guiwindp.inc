@@ -3449,55 +3449,72 @@ DisplayNetOptns:
 .no_net_reset
   GUIDrawWindowBox 8,GUINetDisp
 
-  ; Draw buttons BEFORE GUIDisplayTextY so they inherit gray 3D SET style
-  DrawGUIButton 8,10,72,62,84,GUINetTextHost,91,0,0
-  DrawGUIButton 8,70,72,122,84,GUINetTextJoin,92,0,0
-  DrawGUIButton 8,130,72,182,84,GUINetTextStop,93,0,0
-  DrawGUIButton 8,90,49,104,60,GUINetTextMinus,94,0,0
-  DrawGUIButton 8,124,49,138,60,GUINetTextPlus,95,0,0
+  ; Draw ALL buttons BEFORE GUIDisplayTextY so they inherit gray 3D SET style
+  DrawGUIButton 8,168,25,182,37,GUINetTextMinus,94,0,0
+  DrawGUIButton 8,204,25,218,37,GUINetTextPlus,95,0,0
+  DrawGUIButton 8,8,42,48,54,GUINetTextHost,91,0,0
+  DrawGUIButton 8,52,42,92,54,GUINetTextJoin,92,0,0
+  DrawGUIButton 8,96,42,136,54,GUINetTextStop,93,0,0
+  DrawGUIButton 8,140,42,188,54,GUINetTextReady,96,0,0
+  DrawGUIButton 8,192,42,236,54,GUINetTextStart,97,0,0
+  DrawGUIButton 8,196,158,236,171,GUINetTextSend,98,0,0
 
   ; Labels
-  GUIDisplayTextY 8,10,19,GUINetTextIP
-  GUIDisplayTextY 8,148,19,GUINetTextPort
-  GUIDisplayTextY 8,10,51,GUINetTextDelay
-  GUIDisplayTextY 8,10,94,GUINetTextStatus
+  GUIDisplayTextY 8,8,16,GUINetTextIP
+  GUIDisplayTextY 8,118,16,GUINetTextPort
+  GUIDisplayTextY 8,168,16,GUINetTextDelay
+  GUIDisplayTextY 8,8,59,GUINetTextStatus
+  GUIDisplayTextY 8,8,104,GUINetTextChat
 
-  ; Input boxes
-  GUIDisplayBBox 8,10,29,140,40,167
-  GUIDisplayBBox 8,148,29,208,40,167
-  GUIOuttextwin2d 8,14,32,NetIP,15
-  GUIOuttextwin2d 8,152,32,NetPort,5
+  ; Top input boxes
+  GUIDisplayBBox 8,8,25,112,37,167
+  GUIDisplayBBox 8,118,25,162,37,167
+  GUIOuttextwin2d 8,12,28,NetIP,15
+  GUIOuttextwin2d 8,122,28,NetPort,5
 
-  ; Delay value box
+  ; Delay box
   xor eax,eax
   mov al,[NetDelay]
   add al,'0'
   mov [GUINetDelayStr],al
-  GUIDisplayBBox 8,107,49,121,60,167
-  GUIOuttextwin2d 8,111,52,GUINetDelayStr,1
-  GUIDisplayText 8,145,52,GUINetTextFrames
+  GUIDisplayBBox 8,185,25,201,37,167
+  GUIOuttextwin2d 8,190,28,GUINetDelayStr,1
 
-  ; Live status text
-  GUIDisplayText 8,10,104,ZNetStatusText
+  ; Status + ROM lobby info
+  GUIDisplayText 8,54,59,ZNetStatusText
+  GUIDisplayText 8,8,71,ZNetP1RomText
+  GUIDisplayText 8,8,81,ZNetP2RomText
+  GUIDisplayText 8,8,92,ZNetMatchText
 
-  ; Hints
-  GUIDisplayText 8,10,122,GUINetTextHint1
-  GUIDisplayText 8,10,132,GUINetTextHint2
+  ; Chat log (3 lines)
+  GUIDisplayBBox 8,8,113,236,154,167
+  GUIOuttextwin2d 8,12,117,ZNetChatLine0,35
+  GUIOuttextwin2d 8,12,128,ZNetChatLine1,35
+  GUIOuttextwin2d 8,12,139,ZNetChatLine2,35
+
+  ; Chat input box
+  GUIDisplayBBox 8,8,159,192,171,167
+  GUIOuttextwin2d 8,12,162,ZNetChatInput,30
+
+  ; Hint
+  GUIDisplayText 8,8,177,GUINetTextHint
   ret
 
 SECTION .data
 GUINetTextIP     db 'IP ADDRESS:',0
 GUINetTextPort   db 'PORT:',0
-GUINetTextDelay  db 'INPUT DELAY:',0
-GUINetTextFrames db 'FRAMES',0
+GUINetTextDelay  db 'DELAY:',0
 GUINetTextHost   db 'HOST',0
 GUINetTextJoin   db 'JOIN',0
 GUINetTextStop   db 'STOP',0
+GUINetTextReady  db 'READY',0
+GUINetTextStart  db 'START',0
+GUINetTextSend   db 'SEND',0
 GUINetTextMinus  db '-',0
 GUINetTextPlus   db '+',0
-GUINetTextStatus db 'STATUS:',0
-GUINetTextHint1  db 'HOST = P1   JOIN = P2',0
-GUINetTextHint2  db 'USES LOCAL P1 CONTROLS',0
+GUINetTextStatus db 'STATE:',0
+GUINetTextChat   db 'LOBBY CHAT:',0
+GUINetTextHint   db 'IN GAME: PRESS T TO CHAT',0
 GUINetDelayStr   db '2',0
 SECTION .text
 

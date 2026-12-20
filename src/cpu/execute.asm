@@ -44,7 +44,7 @@ EXTSYM SPC700read,SPC700write,numspcvblleft,spc700idle,SA1IRQExec,ForceNewGfxOff
 EXTSYM LethEnData,GUIQuit,IRAM,SA1Ptr,SA1BWPtr,outofmemfix
 EXTSYM yesoutofmemory,ProcessMovies,MovieStop,ppustatus,C4VBlank
 EXTSYM ReturnFromSPCStall,scanlines,MainLoop,MoviePassWaiting,MovieDumpRaw
-EXTSYM ZNetActive,ZNetProcessFrame
+EXTSYM ZNetActive,ZNetProcessFrame,ZNetChatOpen,ZNetOpenInGameChat,KeyQuickChat
 EXTSYM NumberOfOpcodes,SfxCLSR,SfxSCMR,SfxPOR,sfx128lineloc,sfx160lineloc
 EXTSYM sfx192lineloc,sfxobjlineloc,sfxclineloc,PLOTJmpa,PLOTJmpb,FxTable
 EXTSYM FxTableb,FxTablec,FxTabled,SfxPBR,SCBRrel,SfxSCBR,SfxCOLR,SFXCounter
@@ -493,6 +493,20 @@ reexecuteb2:
     mov byte[ReturnFromSPCStall],0
     jmp continueprog
 .noreset
+    cmp byte[ZNetActive],0
+    je .nochatkey
+    cmp byte[ZNetChatOpen],0
+    jne .nochatkey
+    mov eax,[KeyQuickChat]
+    or eax,eax
+    jz .nochatkey
+    test byte[pressed+eax],1
+    jz .nochatkey
+    mov byte[pressed+eax],2
+    pushad
+    call ZNetOpenInGameChat
+    popad
+.nochatkey
     cmp byte[guioff],1
     je near endprog
     mov eax,[KeyQuickExit]

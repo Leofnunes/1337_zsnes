@@ -1,12 +1,12 @@
 /*
 Copyright (C) 1997-2007 ZSNES Team / 1337_zsnes Contributors
 
-Lightweight, portable UDP lockstep netplay protocol for ZSNES.
+Lightweight, portable UDP lockstep netplay + lobby + chat for ZSNES.
 - Win32 backend: Winsock 1.1/2.0 (wsock32.lib) — Win95/98SE through Win11
 - DOS backend: stubbed transport interface ready for Watt-32 packet drivers
 - Zero heap allocations during gameplay; fixed 32-frame ring buffer
-- 18-byte input packets with 3-frame redundancy (~1 KB/s @ 60 FPS)
-- CRC32 ROM & region handshake + periodic WRAM checksum for desync detection
+- Pre-game Lobby: ROM name display, match check, READY toggle, HOST START, Chat
+- In-game Chat: press T (KeyQuickChat) to type and send messages live
 */
 
 #ifndef ZNET_H
@@ -18,18 +18,30 @@ extern "C" {
 
 #include <stdint.h>
 
-/* Session states exposed to GUI and emulation loop */
+/* Session states */
 #define ZNET_STATE_IDLE        0
 #define ZNET_STATE_HOSTING     1
 #define ZNET_STATE_CONNECTING  2
-#define ZNET_STATE_CONNECTED   3
+#define ZNET_STATE_LOBBY       3
+#define ZNET_STATE_PLAYING     4
 
-/* Exposed to ASM GUI */
-extern unsigned char ZNetActive;      /* 1 when CONNECTED and syncing frames */
-extern unsigned char ZNetState;       /* ZNET_STATE_* */
-extern unsigned char ZNetIsHost;      /* 1 = Host (P1), 0 = Client (P2) */
-extern unsigned char ZNetNeedReset;   /* 1 when handshake completes -> reset game */
-extern char ZNetStatusText[32];       /* Short status string for GUI */
+/* Exposed to ASM GUI & emulation loop */
+extern unsigned char ZNetActive;        /* 1 when PLAYING and syncing frames */
+extern unsigned char ZNetState;         /* ZNET_STATE_* */
+extern unsigned char ZNetIsHost;        /* 1 = Host (P1), 0 = Client (P2) */
+extern unsigned char ZNetNeedReset;     /* 1 when START triggers cold reset */
+extern unsigned char ZNetChatOpen;      /* 1 when in-game T chat bar is open */
+extern unsigned char ZNetLocalReady;    /* 1 when local player toggled READY */
+extern unsigned char ZNetPeerReady;     /* 1 when remote player is READY */
+
+extern char ZNetStatusText[36];
+extern char ZNetP1RomText[26];
+extern char ZNetP2RomText[26];
+extern char ZNetMatchText[32];
+extern char ZNetChatLine0[44];
+extern char ZNetChatLine1[44];
+extern char ZNetChatLine2[44];
+extern char ZNetChatInput[36];
 
 /* Config vars (from cfg.psr) */
 extern char NetIP[16];
@@ -42,6 +54,10 @@ void ZNetJoin(void);
 void ZNetStop(void);
 void ZNetDelayDec(void);
 void ZNetDelayInc(void);
+void ZNetToggleReady(void);
+void ZNetStartGame(void);
+void ZNetSendChatFromGUI(void);
+void ZNetOpenInGameChat(void);
 void ZNetPollGUI(void);
 void ZNetTickGUI(void);
 void ZNetColdReset(void);
@@ -49,7 +65,7 @@ void ZNetColdReset(void);
 /* Called once per emulated frame right after ReadInputDevice (and ProcessMovies) */
 void ZNetProcessFrame(unsigned int *joyA, unsigned int *joyB);
 
-/* Optional: inspect last frame number and desync flag */
+/* Diagnostics */
 unsigned int ZNetGetFrame(void);
 unsigned char ZNetIsDesynced(void);
 

@@ -1603,6 +1603,11 @@ GUIPathKeys:
   mov eax,NetPort
   jmp .boxselected
 .notBox16
+  cmp dword[GUIInputBox],17
+  jne .notBox17
+  mov eax,ZNetChatInput
+  jmp .boxselected
+.notBox17
 
 .boxselected
   mov ecx,eax
@@ -1644,6 +1649,14 @@ GUIPathKeys:
 
   cmp dh,13    ;Enter
   jne .notenter
+  cmp dword[GUIInputBox],17
+  jne .notchatenter
+  pushad
+  call ZNetSendChatFromGUI
+  popad
+  xor dx,dx
+  ret
+.notchatenter
   mov dword[GUIInputBox],0
   pushad
   call init_save_paths
