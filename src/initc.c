@@ -1151,6 +1151,8 @@ bool NSRTHead(unsigned char *ROM)
 
 void calculate_state_sizes(), InitRewindVars(), zst_init();
 bool findZipIPS(char *, char *);
+bool findZipBPS(const char *);
+bool findZipUPS(const char *);
 extern bool EMUPause;
 extern unsigned char device1, device2;
 unsigned char lorommapmode2, curromsize, snesinputdefault1, snesinputdefault2;
@@ -1342,8 +1344,11 @@ void loadROM()
           break;
       }
     }
-    curromspace -= 512;
-    memmove((unsigned char *)romdata, ((unsigned char *)romdata)+512, curromspace);
+    if (curromspace >= 512)
+    {
+      curromspace -= 512;
+      memmove((unsigned char *)romdata, ((unsigned char *)romdata)+512, curromspace);
+    }
   }
 
   snesinputdefault1 = device1;
@@ -1353,14 +1358,17 @@ void loadROM()
 
   if (isZip)
   {
-    int i;
-    char ext[4];
-
-    strcpy(ext, "ips");
-    for (i = 0; findZipIPS(ZCartName, ext); i++)
+    if (!findZipBPS(ZCartName) && !findZipUPS(ZCartName))
     {
-      if (i > 9) { break; }
-      ext[2] = i+'0';
+      int i;
+      char ext[4];
+
+      strcpy(ext, "ips");
+      for (i = 0; findZipIPS(ZCartName, ext); i++)
+      {
+        if (i > 9) { break; }
+        ext[2] = i+'0';
+      }
     }
   }
 
@@ -1370,7 +1378,7 @@ void loadROM()
     NumofBytes = curromspace;
     NumofBanks = curromspace >> 15;
     BankCheck();
-    curromsize = ROM[infoloc+ROMSizeOffset];
+    curromsize = (infoloc + ROMSizeOffset < maxromspace) ? ROM[infoloc+ROMSizeOffset] : 0;
     chip_detect();
     SetupSramSize();
     calculate_state_sizes();
@@ -1769,7 +1777,7 @@ unsigned int showinfogui()
     memset(CSStatus4+10, ' ', 23);
   }
 
-  memcpy(CSStatus2+20, (IPSPatched) ? "IPS ":"    ", 4);
+  memcpy(CSStatus2+20, (IPSPatched == 2) ? "BPS " : ((IPSPatched == 3) ? "UPS " : (IPSPatched ? "IPS " : "    ")), 4);
   memcpy(CSStatus3+6, (ROM[infoloc + 25] < 2 || ROM[infoloc + 25] > 12) ? "NTSC":"PAL ", 4);
 
   if (infoloc == EHi) { memcpy(CSStatus3+19, "EHi ", 4); }
@@ -2537,6 +2545,8 @@ void initsnes()
 }
 
 bool PatchUsingIPS(char *);
+bool PatchUsingBPS(const char *);
+bool PatchUsingUPS(const char *);
 void DosExit(), OpenSramFile(), CheatCodeLoad(), LoadSecondState(), LoadGameSpecificInput();
 extern unsigned char GUIOn, GUIOn2;
 
@@ -2562,14 +2572,17 @@ bool loadfileGUI()
     }
     if (!IPSPatched)
     {
-      int i;
-      char ext[4];
-
-      strcpy(ext, "ips");
-      for (i = 0; PatchUsingIPS(ext); i++)
+      if (!PatchUsingBPS("bps") && !PatchUsingUPS("ups"))
       {
-        if (i > 9) { break; }
-        ext[2] = i+'0';
+        int i;
+        char ext[4];
+
+        strcpy(ext, "ips");
+        for (i = 0; PatchUsingIPS(ext); i++)
+        {
+          if (i > 9) { break; }
+          ext[2] = i+'0';
+        }
       }
     }
   }

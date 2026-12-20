@@ -573,6 +573,15 @@ static void znet_idle_wait(void) {
 
 static int znet_transport_available(void) { return 1; }
 
+static int znet_dos_has_wattcp_cfg(void) {
+  const char *env = getenv("WATTCP.CFG");
+  FILE *fp;
+  if (env && env[0]) return 1;
+  fp = fopen("WATTCP.CFG", "rb");
+  if (fp) { fclose(fp); return 1; }
+  return 0;
+}
+
 static int znet_sock_init(void) {
   int rc;
   if (s_watt_ok) return 1;
@@ -580,6 +589,8 @@ static int znet_sock_init(void) {
   s_watt_tried = 1;
   _watt_do_exit = 0;
   survive_bootp = 1;
+  /* If no WATTCP.CFG exists, let Watt-32 auto-configure via DHCP/BOOTP */
+  _watt_no_config = znet_dos_has_wattcp_cfg() ? 0 : 1;
   rc = sock_init();
   if (rc != 0) {
     const char *msg = sock_init_err(rc);
@@ -1367,7 +1378,21 @@ void ZNetHost(void) {
   ZNetNeedReset = 0;
   ZNetLocalReady = 1;
   s_active_mask = 1;
+#if defined(__MSDOS__) && defined(WATT32)
+  if (my_ip_addr != 0) {
+    char host_msg[36];
+    snprintf(host_msg, sizeof(host_msg), "HOST %u.%u.%u.%u",
+             (unsigned)((my_ip_addr >> 24) & 0xFFu),
+             (unsigned)((my_ip_addr >> 16) & 0xFFu),
+             (unsigned)((my_ip_addr >> 8) & 0xFFu),
+             (unsigned)(my_ip_addr & 0xFFu));
+    znet_set_status(host_msg);
+  } else {
+    znet_set_status("HOSTING - WAITING P2..P5");
+  }
+#else
   znet_set_status("HOSTING - WAITING P2..P5");
+#endif
   znet_update_lobby_display();
 }
 

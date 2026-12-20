@@ -936,18 +936,23 @@ static void read_save_state_data(unsigned char **dest, void *data, size_t len)
 
 static bool zst_load_compressed(FILE *fp, size_t compressed_size)
 {
-  unsigned long data_size = cur_zst_size - (sizeof(zst_header_cur)-1);
+  unsigned long expected_size = cur_zst_size - (sizeof(zst_header_cur)-1);
+  unsigned long data_size = expected_size;
   unsigned char *buffer = 0;
   bool worked = false;
 
-  if ((buffer = (unsigned char *)malloc(data_size)))
+  if (compressed_size == 0 || compressed_size > (16u * 1024u * 1024u)) { return(false); }
+  if (expected_size == 0 || expected_size > (16u * 1024u * 1024u)) { return(false); }
+
+  if ((buffer = (unsigned char *)malloc(expected_size)))
   {
     unsigned char *compressed_buffer = 0;
 
     if ((compressed_buffer = (unsigned char *)malloc(compressed_size)))
     {
-      fread(compressed_buffer, 1, compressed_size, fp);
-      if (uncompress(buffer, &data_size, compressed_buffer, compressed_size) == Z_OK)
+      if (fread(compressed_buffer, 1, compressed_size, fp) == compressed_size &&
+          uncompress(buffer, &data_size, compressed_buffer, compressed_size) == Z_OK &&
+          data_size == expected_size)
       {
         copy_state_data(buffer, memcpyrinc, csm_load_zst_new);
         worked = true;
@@ -973,8 +978,9 @@ bool zst_load(FILE *fp, size_t Compressed)
   else
   {
     char zst_header_check[sizeof(zst_header_cur)-1];
-
-    Totalbyteloaded += fread(zst_header_check, 1, sizeof(zst_header_check), fp);
+    size_t hdr_read = fread(zst_header_check, 1, sizeof(zst_header_check), fp);
+    Totalbyteloaded += hdr_read;
+    if (hdr_read != sizeof(zst_header_check)) { return(false); }
 
     if (!memcmp(zst_header_check, zst_header_cur, sizeof(zst_header_check)-2))
     {
@@ -998,10 +1004,11 @@ bool zst_load(FILE *fp, size_t Compressed)
   {
     SfxCPB = SfxMemTable[(SfxPBR & 0xFF)];
     SfxCROM = SfxMemTable[(SfxROMBR & 0xFF)];
-    SfxRAMMem = (unsigned int)sfxramdata + ((SfxRAMBR & 0xFF) << 16);
+    /* Clamp SFX RAM bank/screen base within 128 KB sfxramdata buffer */
+    SfxRAMMem = (unsigned int)sfxramdata + ((SfxRAMBR & 0x01) << 16);
     SfxRomBuffer += SfxCROM;
     SfxLastRamAdr += SfxRAMMem;
-    SCBRrel = (SfxSCBR << 10) + (unsigned int)sfxramdata;
+    SCBRrel = ((SfxSCBR & 0x7F) << 10) + (unsigned int)sfxramdata;
   }
 
   if (SA1Enable)
@@ -1075,19 +1082,22 @@ void zst_sram_load_compressed(FILE *fp)
   {
     zst_sram_load(fp);
   }
-  else
+  else if (compressed_size > 0 && compressed_size <= (16u * 1024u * 1024u))
   {
-    unsigned long data_size = cur_zst_size - (sizeof(zst_header_cur)-1);
+    unsigned long expected_size = cur_zst_size - (sizeof(zst_header_cur)-1);
+    unsigned long data_size = expected_size;
     unsigned char *buffer = 0;
 
-    if ((buffer = (unsigned char *)malloc(data_size)))
+    if (expected_size > 0 && expected_size <= (16u * 1024u * 1024u) &&
+        (buffer = (unsigned char *)malloc(expected_size)))
     {
       unsigned char *compressed_buffer = 0;
       if ((compressed_buffer = (unsigned char *)malloc(compressed_size)))
       {
-        fread(compressed_buffer, 1, compressed_size, fp);
-        if (uncompress(buffer, &data_size, compressed_buffer, compressed_size) == Z_OK)
+        if (fread(compressed_buffer, 1, compressed_size, fp) == compressed_size &&
+            uncompress(buffer, &data_size, compressed_buffer, compressed_size) == Z_OK)
         {
+          unsigned char *end = buffer + data_size;
           unsigned char *data = buffer + PH65816regsize + 199635;
           if (spcon)  { data += PHspcsave + PHdspsave + sizeof(DSPMem); }
           if (C4Enable) { data += 8192; }
@@ -1095,15 +1105,15 @@ void zst_sram_load_compressed(FILE *fp)
           if (SA1Enable)
           {
             data += PHnum2writesa1reg;
-            memcpyrinc(&data, SA1RAMArea, 131072); // SA-1 sram
+            if (data <= end && (size_t)(end - data) >= 131072) { memcpyrinc(&data, SA1RAMArea, 131072); }
             data += 15;
           }
           if (DSP1Enable) { data += 2874; }
-          if (SETAEnable) { memcpyrinc(&data, setaramdata, 4096); } // SETA sram
+          if (SETAEnable && data <= end && (size_t)(end - data) >= 4096) { memcpyrinc(&data, setaramdata, 4096); }
           if (SPC7110Enable)  { data += PHnum2writespc7110reg + 65536; }
           if (DSP4Enable) { data += 1294; }
           data += 220;
-          if (ramsize)  { memcpyrinc(&data, sram, ramsize); } // normal sram
+          if (ramsize && data <= end && (size_t)(end - data) >= (size_t)ramsize) { memcpyrinc(&data, sram, ramsize); }
         }
         free(compressed_buffer);
       }
@@ -1252,6 +1262,13 @@ void SaveCombFile();
 void SaveSramData()
 {
   extern unsigned int sramb4save;
+  extern unsigned char ZNetActive;
+  /* Never overwrite local .srm files while playing a Netplay session */
+  if (ZNetActive)
+  {
+    sramb4save = 0;
+    return;
+  }
   if (*ZSaveName && (!SRAMSave5Sec || sramb4save))
   {
     FILE *fp = 0;

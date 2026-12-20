@@ -513,7 +513,7 @@ nosaveSRAM db 0
 @ It is required to play games that store important values directly to SRAM.
 @ ZSNES normally updates SRAM on exit.
 @ If Don't Save SRAM is enabled, this option is useless.
-SRAMSave5Sec db 0
+SRAMSave5Sec db 1
 
 @
 @ Load SRAM w/Savestates (0 = No, 1 = YES)
