@@ -1000,6 +1000,12 @@ NetPort times 6 db "7845"
 @
 @ Input delay in frames (0..8, default 2 for LAN)
 NetDelay db 2
+@ Netplay voice chat (0 = OFF, 1 = ON; 8kHz IMA ADPCM)
+NetVoiceOn db 0
+@ Voice chat Push-to-Talk (1 = Hold V to talk, 0 = Voice activation)
+NetVoicePTT db 1
+@ Win32 Microphone device index (0 = Default)
+WinMicDev db 0
 
 @
 @  ----

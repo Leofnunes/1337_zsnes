@@ -202,6 +202,7 @@ void InitDebugger();
 
 void Clear2xSaIBuffer();
 void clear_display();
+void ZNetVoiceMixInt16(short *buf, int total_samples, unsigned int sample_rate, unsigned char stereo);
 }
 static char dinput8_dll[] = {"dinput8.dll\0"};
 static char dinput8_imp[] = {"DirectInput8Create\0"};
@@ -3771,6 +3772,13 @@ ASM_COMMAND(_top_mmx:)
           if (DSPBuffer1[i]<-32767)Buffer[i]=-32767;
         }
       }
+    }
+
+    if (NetVoiceOn)
+    {
+      static const unsigned int rates[7] = { 8000, 11025, 22050, 44100, 16000, 32000, 48000 };
+      unsigned int sr = (SoundQuality < 7) ? rates[SoundQuality] : 22050;
+      ZNetVoiceMixInt16(Buffer, SPCSize, sr, StereoSound);
     }
 
     HRESULT lockHr = activeBuf->Lock(LastUsedPos, SPCSize*2, &lpvPtr1, &dwBytes1, &lpvPtr2, &dwBytes2, 0);

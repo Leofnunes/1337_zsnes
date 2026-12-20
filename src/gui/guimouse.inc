@@ -2953,81 +2953,114 @@ DisplayGUICheatClick:
   ret
 
 DisplayNetOptnsClick:
-  ; IP Address textbox (8,25..112,37)
-  GUIClickArea 8,25,112,37,.nonetip
+  ; IP Address textbox (8,24..112,36)
+  GUIClickArea 8,24,112,36,.nonetip
   mov dword[GUIInputBox],15
   mov dword[GUIInputLimit],15
 .nonetip
-  ; Port textbox (118,25..162,37)
-  GUIClickArea 118,25,162,37,.nonetport
+  ; Port textbox (118,24..162,36)
+  GUIClickArea 118,24,162,36,.nonetport
   mov dword[GUIInputBox],16
   mov dword[GUIInputLimit],5
 .nonetport
-  ; Chat input textbox (8,159..192,171)
-  GUIClickArea 8,159,192,171,.nonetchatbox
+  ; Chat input textbox (8,166..192,178)
+  GUIClickArea 8,166,192,178,.nonetchatbox
   mov dword[GUIInputBox],17
   mov dword[GUIInputLimit],30
 .nonetchatbox
   ; Delay - button
-  GUIClickArea 168,25,182,37,.nonetdec
+  GUIClickArea 168,24,182,36,.nonetdec
   pushad
   call ZNetDelayDec
   popad
-  GUIPHoldbutton 168,25,182,37,94
+  GUIPHoldbutton 168,24,182,36,94
 .nonetdec
   ; Delay + button
-  GUIClickArea 204,25,218,37,.nonetinc
+  GUIClickArea 204,24,218,36,.nonetinc
   pushad
   call ZNetDelayInc
   popad
-  GUIPHoldbutton 204,25,218,37,95
+  GUIPHoldbutton 204,24,218,36,95
 .nonetinc
   ; HOST button
-  GUIClickArea 8,42,48,54,.nonethost
+  GUIClickArea 8,40,48,51,.nonethost
   mov dword[GUIInputBox],0
   pushad
   call ZNetHost
   popad
-  GUIPHoldbutton 8,42,48,54,91
+  GUIPHoldbutton 8,40,48,51,91
 .nonethost
   ; JOIN button
-  GUIClickArea 52,42,92,54,.nonetjoin
+  GUIClickArea 52,40,92,51,.nonetjoin
   mov dword[GUIInputBox],0
   pushad
   call ZNetJoin
   popad
-  GUIPHoldbutton 52,42,92,54,92
+  GUIPHoldbutton 52,40,92,51,92
 .nonetjoin
   ; STOP button
-  GUIClickArea 96,42,136,54,.nonetstop
+  GUIClickArea 96,40,136,51,.nonetstop
   mov dword[GUIInputBox],0
   pushad
   call ZNetStop
   popad
-  GUIPHoldbutton 96,42,136,54,93
+  GUIPHoldbutton 96,40,136,51,93
 .nonetstop
   ; READY button
-  GUIClickArea 140,42,188,54,.nonetready
+  GUIClickArea 140,40,188,51,.nonetready
   mov dword[GUIInputBox],0
   pushad
   call ZNetToggleReady
   popad
-  GUIPHoldbutton 140,42,188,54,96
+  GUIPHoldbutton 140,40,188,51,96
 .nonetready
   ; START button
-  GUIClickArea 192,42,236,54,.nonetstart
+  GUIClickArea 192,40,236,51,.nonetstart
   mov dword[GUIInputBox],0
   pushad
   call ZNetStartGame
   popad
-  GUIPHoldbutton 192,42,236,54,97
+  GUIPHoldbutton 192,40,236,51,97
 .nonetstart
+  ; SCAN LAN button
+  GUIClickArea 8,54,64,65,.nonetscan
+  mov dword[GUIInputBox],0
+  pushad
+  call ZNetScanLAN
+  popad
+  GUIPHoldbutton 8,54,64,65,99
+.nonetscan
+  ; SYNC STATE button
+  GUIClickArea 68,54,102,65,.nonetsync
+  mov dword[GUIInputBox],0
+  pushad
+  call ZNetSyncState
+  popad
+  GUIPHoldbutton 68,54,102,65,100
+.nonetsync
+  ; VOICE checkbox
+  GUIClickArea 108,54,158,65,.nonetvoice
+  xor byte[NetVoiceOn],1
+  pushad
+  call ZNetVoiceToggle
+  popad
+.nonetvoice
+  ; PTT [V] checkbox
+  GUIClickArea 164,54,230,65,.nonetptt
+  xor byte[NetVoicePTT],1
+.nonetptt
+  ; MIC device cycle box
+  GUIClickArea 34,105,236,115,.nonetmic
+  pushad
+  call ZNetMicCycle
+  popad
+.nonetmic
   ; SEND chat button
-  GUIClickArea 196,158,236,171,.nonetsend
+  GUIClickArea 196,166,236,178,.nonetsend
   pushad
   call ZNetSendChatFromGUI
   popad
-  GUIPHoldbutton 196,158,236,171,98
+  GUIPHoldbutton 196,166,236,178,98
 .nonetsend
   ret
 

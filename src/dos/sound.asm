@@ -24,6 +24,7 @@ EXTSYM SBHDMA,soundon,csounddisable,DisplayS,SPCRAM,DSPMem
 EXTSYM StereoSound,SoundQuality,SoundSpeeds,SBToSPCSpeeds2
 EXTSYM SoundSpeedt,DSPBuffer,BufferSize,BufferSizes,BufferSizeB
 EXTSYM BufferSizeW,dssel,PrintChar,MMXSupport
+EXTSYM NetVoiceOn,ZNetVoiceMixDOS
 
 SECTION .text
 
@@ -502,6 +503,12 @@ Startprocsbdata:
     fnsave [sb_fpustate]
 .nommx_save
     call ProcessSoundBuffer
+    cmp byte[NetVoiceOn],0
+    je .novoice_dos
+    pushad
+    call ZNetVoiceMixDOS
+    popad
+.novoice_dos
     cmp byte[MMXSupport],1
     jne .nommx_rest
     frstor [sb_fpustate]

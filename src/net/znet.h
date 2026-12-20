@@ -42,6 +42,8 @@ extern char ZNetStatusText[36];
 extern char ZNetP1RomText[26];
 extern char ZNetPlayersText[28];
 extern char ZNetMatchText[32];
+extern char ZNetPingText[14];
+extern char ZNetMicText[32];
 extern char ZNetChatLine0[44];
 extern char ZNetChatLine1[44];
 extern char ZNetChatLine2[44];
@@ -51,11 +53,18 @@ extern char ZNetChatInput[36];
 extern char NetIP[16];
 extern char NetPort[6];
 extern unsigned char NetDelay;
+extern unsigned char NetVoiceOn;
+extern unsigned char NetVoicePTT;
+extern unsigned char WinMicDev;
 
 /* Lifecycle / GUI actions */
 void ZNetHost(void);
 void ZNetJoin(void);
 void ZNetStop(void);
+void ZNetScanLAN(void);
+void ZNetSyncState(void);
+void ZNetVoiceToggle(void);
+void ZNetMicCycle(void);
 void ZNetDelayDec(void);
 void ZNetDelayInc(void);
 void ZNetToggleReady(void);
@@ -69,12 +78,21 @@ void ZNetPollGUI(void);
 void ZNetTickGUI(void);
 void ZNetColdReset(void);
 
+/* Audio voice chat mixers (zero overhead when NetVoiceOn == 0) */
+void ZNetVoiceMixInt16(short *buf, int total_samples, unsigned int sample_rate, unsigned char stereo);
+void ZNetVoiceMixDOS(void);
+
+/* IMA ADPCM codec (exposed for standalone unit tests) */
+void ZNetImaEncode(const int16_t *pcm, int count, uint8_t *out, int16_t *predictor, uint8_t *step_idx);
+void ZNetImaDecode(const uint8_t *in, int count, int16_t *pcm, int16_t predictor, uint8_t step_idx);
+
 /* Called once per emulated frame right after ReadInputDevice (and ProcessMovies) */
 void ZNetProcessFrame(void);
 
 /* Diagnostics */
 unsigned int ZNetGetFrame(void);
 unsigned char ZNetIsDesynced(void);
+unsigned int ZNetGetPingMs(void);
 
 #ifdef __cplusplus
 }

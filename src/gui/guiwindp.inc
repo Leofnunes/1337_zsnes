@@ -3462,54 +3462,66 @@ DisplayNetOptns:
   GUIDrawWindowBox 8,GUINetDisp
 
   ; Draw ALL buttons BEFORE GUIDisplayTextY so they inherit gray 3D SET style
-  DrawGUIButton 8,168,25,182,37,GUINetTextMinus,94,0,0
-  DrawGUIButton 8,204,25,218,37,GUINetTextPlus,95,0,0
-  DrawGUIButton 8,8,42,48,54,GUINetTextHost,91,0,0
-  DrawGUIButton 8,52,42,92,54,GUINetTextJoin,92,0,0
-  DrawGUIButton 8,96,42,136,54,GUINetTextStop,93,0,0
-  DrawGUIButton 8,140,42,188,54,GUINetTextReady,96,0,0
-  DrawGUIButton 8,192,42,236,54,GUINetTextStart,97,0,0
-  DrawGUIButton 8,196,158,236,171,GUINetTextSend,98,0,0
+  DrawGUIButton 8,168,24,182,36,GUINetTextMinus,94,0,0
+  DrawGUIButton 8,204,24,218,36,GUINetTextPlus,95,0,0
+  DrawGUIButton 8,8,40,48,51,GUINetTextHost,91,0,0
+  DrawGUIButton 8,52,40,92,51,GUINetTextJoin,92,0,0
+  DrawGUIButton 8,96,40,136,51,GUINetTextStop,93,0,0
+  DrawGUIButton 8,140,40,188,51,GUINetTextReady,96,0,0
+  DrawGUIButton 8,192,40,236,51,GUINetTextStart,97,0,0
+  DrawGUIButton 8,8,54,64,65,GUINetTextScan,99,0,0
+  DrawGUIButton 8,68,54,102,65,GUINetTextSync,100,0,0
+  DrawGUIButton 8,196,166,236,178,GUINetTextSend,98,0,0
+
+  ; Voice Chat checkboxes
+  GUIDisplayCheckboxu 8,108,56,NetVoiceOn,GUINetTextVoice,0
+  GUIDisplayCheckboxu 8,164,56,NetVoicePTT,GUINetTextPTT,0
 
   ; Labels
   GUIDisplayTextY 8,8,16,GUINetTextIP
   GUIDisplayTextY 8,118,16,GUINetTextPort
   GUIDisplayTextY 8,168,16,GUINetTextDelay
-  GUIDisplayTextY 8,8,59,GUINetTextStatus
-  GUIDisplayTextY 8,8,104,GUINetTextChat
+  GUIDisplayTextY 8,8,69,GUINetTextStatus
+  GUIDisplayTextY 8,8,107,GUINetTextMic
+  GUIDisplayTextY 8,8,119,GUINetTextChat
 
   ; Top input boxes
-  GUIDisplayBBox 8,8,25,112,37,167
-  GUIDisplayBBox 8,118,25,162,37,167
-  GUIOuttextwin2d 8,12,28,NetIP,15
-  GUIOuttextwin2d 8,122,28,NetPort,5
+  GUIDisplayBBox 8,8,24,112,36,167
+  GUIDisplayBBox 8,118,24,162,36,167
+  GUIOuttextwin2d 8,12,27,NetIP,15
+  GUIOuttextwin2d 8,122,27,NetPort,5
 
   ; Delay box
   xor eax,eax
   mov al,[NetDelay]
   add al,'0'
   mov [GUINetDelayStr],al
-  GUIDisplayBBox 8,185,25,201,37,167
-  GUIOuttextwin2d 8,190,28,GUINetDelayStr,1
+  GUIDisplayBBox 8,185,24,201,36,167
+  GUIOuttextwin2d 8,190,27,GUINetDelayStr,1
 
-  ; Status + ROM lobby info
-  GUIDisplayText 8,54,59,ZNetStatusText
-  GUIDisplayText 8,8,71,ZNetP1RomText
-  GUIDisplayText 8,8,81,ZNetPlayersText
-  GUIDisplayText 8,8,92,ZNetMatchText
+  ; Status + ROM lobby info + Ping
+  GUIDisplayText 8,50,69,ZNetStatusText
+  GUIDisplayText 8,8,78,ZNetP1RomText
+  GUIDisplayText 8,172,78,ZNetPingText
+  GUIDisplayText 8,8,87,ZNetPlayersText
+  GUIDisplayText 8,8,96,ZNetMatchText
+
+  ; Microphone / DOS Listen-only selector box
+  GUIDisplayBBox 8,34,105,236,115,167
+  GUIOuttextwin2d 8,38,107,ZNetMicText,27
 
   ; Chat log (3 lines)
-  GUIDisplayBBox 8,8,113,236,154,167
-  GUIOuttextwin2d 8,12,117,ZNetChatLine0,35
-  GUIOuttextwin2d 8,12,128,ZNetChatLine1,35
-  GUIOuttextwin2d 8,12,139,ZNetChatLine2,35
+  GUIDisplayBBox 8,8,127,236,162,167
+  GUIOuttextwin2d 8,12,130,ZNetChatLine0,35
+  GUIOuttextwin2d 8,12,140,ZNetChatLine1,35
+  GUIOuttextwin2d 8,12,150,ZNetChatLine2,35
 
   ; Chat input box
-  GUIDisplayBBox 8,8,159,192,171,167
-  GUIOuttextwin2d 8,12,162,ZNetChatInput,30
+  GUIDisplayBBox 8,8,166,192,178,167
+  GUIOuttextwin2d 8,12,169,ZNetChatInput,30
 
   ; Hint
-  GUIDisplayText 8,8,177,GUINetTextHint
+  GUIDisplayText 8,8,183,GUINetTextHint
   ret
 
 SECTION .data
@@ -3521,12 +3533,17 @@ GUINetTextJoin   db 'JOIN',0
 GUINetTextStop   db 'STOP',0
 GUINetTextReady  db 'READY',0
 GUINetTextStart  db 'START',0
+GUINetTextScan   db 'SCAN LAN',0
+GUINetTextSync   db 'SYNC',0
+GUINetTextVoice  db 'VOICE',0
+GUINetTextPTT    db 'PTT[V]',0
+GUINetTextMic    db 'MIC:',0
 GUINetTextSend   db 'SEND',0
 GUINetTextMinus  db '-',0
 GUINetTextPlus   db '+',0
 GUINetTextStatus db 'STATE:',0
 GUINetTextChat   db 'LOBBY CHAT:',0
-GUINetTextHint   db 'IN GAME: PRESS T TO CHAT',0
+GUINetTextHint   db 'T:CHAT  V:TALK  SYNC:FIX DESYNC',0
 GUINetDelayStr   db '2',0
 SECTION .text
 

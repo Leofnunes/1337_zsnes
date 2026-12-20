@@ -762,6 +762,61 @@ static bool zst_save_compressed(FILE *fp)
   return(worked);
 }
 
+/* In-memory compressed savestate helpers for Netplay on-demand state sync */
+size_t zst_save_mem_compressed(unsigned char *out_buf, size_t max_out)
+{
+  size_t data_size = cur_zst_size - (sizeof(zst_header_cur)-1);
+  unsigned char *buffer = 0;
+  unsigned long compressed_size = (unsigned long)max_out;
+  size_t result = 0;
+
+  if (!out_buf || max_out < 64 || data_size == 0 || data_size > (16u * 1024u * 1024u))
+  {
+    return 0;
+  }
+
+  PrepareOffset();
+  PrepareSaveState();
+  unpackfunct();
+
+  if (SFXEnable)
+  {
+    SfxRomBuffer -= SfxCROM;
+    SfxLastRamAdr -= SfxRAMMem;
+  }
+
+  if (SA1Enable)
+  {
+    SaveSA1();
+  }
+
+  buffer = (unsigned char *)malloc(data_size);
+  if (buffer)
+  {
+    copy_state_data(buffer, memcpyinc, csm_save_zst_new);
+    if (compress2(out_buf, &compressed_size, buffer, (unsigned long)data_size, Z_BEST_SPEED) == Z_OK)
+    {
+      result = (size_t)compressed_size;
+    }
+    free(buffer);
+  }
+
+  if (SFXEnable)
+  {
+    SfxRomBuffer += SfxCROM;
+    SfxLastRamAdr += SfxRAMMem;
+  }
+
+  if (SA1Enable)
+  {
+    RestoreSA1();
+  }
+
+  ResetOffset();
+  ResetState();
+  return result;
+}
+
 void zst_save(FILE *fp, bool Thumbnail, bool Compress)
 {
   PrepareOffset();
@@ -1051,6 +1106,65 @@ bool zst_compressed_loader(FILE *fp)
 {
   size_t data_size = fread3(fp);
   return((data_size & 0x00800000) ? zst_load(fp, 0) : zst_load(fp, data_size));
+}
+
+int zst_load_mem_compressed(const unsigned char *in_buf, size_t comp_len)
+{
+  unsigned long expected_size = (unsigned long)(cur_zst_size - (sizeof(zst_header_cur)-1));
+  unsigned long data_size = expected_size;
+  unsigned char *buffer = 0;
+
+  if (!in_buf || comp_len == 0 || comp_len > (16u * 1024u * 1024u)) return 0;
+  if (expected_size == 0 || expected_size > (16u * 1024u * 1024u)) return 0;
+
+  buffer = (unsigned char *)malloc(expected_size);
+  if (!buffer) return 0;
+
+  if (uncompress(buffer, &data_size, in_buf, (unsigned long)comp_len) != Z_OK ||
+      data_size != expected_size)
+  {
+    free(buffer);
+    return 0;
+  }
+
+  copy_state_data(buffer, memcpyrinc, csm_load_zst_new);
+  free(buffer);
+
+  if (SFXEnable)
+  {
+    SfxCPB = SfxMemTable[(SfxPBR & 0xFF)];
+    SfxCROM = SfxMemTable[(SfxROMBR & 0xFF)];
+    SfxRAMMem = (unsigned int)sfxramdata + ((SfxRAMBR & 0x01) << 16);
+    SfxRomBuffer += SfxCROM;
+    SfxLastRamAdr += SfxRAMMem;
+    SCBRrel = ((SfxSCBR & 0x7F) << 10) + (unsigned int)sfxramdata;
+  }
+
+  if (SA1Enable)
+  {
+    RestoreSA1();
+    SA1UpdateDPageC();
+  }
+
+  if (SDD1Enable)
+  {
+    UpdateBanksSDD1();
+  }
+
+  ClearCacheCheck();
+
+  if (MovieProcessing != MOVIE_RECORD)
+  {
+    nexthdma = 0;
+  }
+
+  repackfunct();
+  initpitch();
+  ResetOffset();
+  ResetState();
+  procexecloop();
+
+  return 1;
 }
 
 #define PH65816regsize 36

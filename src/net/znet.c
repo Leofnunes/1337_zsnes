@@ -37,6 +37,14 @@ Lightweight, portable 5-player UDP star-topology lockstep netplay + lobby + chat
 #define ZNET_PKT_CHAT         9   /* Chat message (40 bytes) */
 #define ZNET_PKT_RESET        10  /* Synchronized reset (4 bytes) */
 #define ZNET_PKT_INPUT5       11  /* Host -> Clients all 5 pads x 3 frames (42 bytes) */
+#define ZNET_PKT_DISCOVER     12  /* LAN broadcast discovery request (8 bytes) */
+#define ZNET_PKT_ANNOUNCE     13  /* LAN discovery host reply (36 bytes) */
+#define ZNET_PKT_PING         14  /* RTT ping request (8 bytes) */
+#define ZNET_PKT_PONG         15  /* RTT pong reply (8 bytes) */
+#define ZNET_PKT_SYNC_META    16  /* Host -> Client savestate sync header (16 bytes) */
+#define ZNET_PKT_SYNC_DATA    17  /* Host -> Client savestate sync chunk (10 + len bytes) */
+#define ZNET_PKT_SYNC_ACK     18  /* Client -> Host sync progress / done (8 bytes) */
+#define ZNET_PKT_VOICE        19  /* Fire-and-forget 8kHz IMA ADPCM voice frame (172 bytes) */
 
 #define ZNET_REJ_VERSION      2
 #define ZNET_REJ_FULL         4
@@ -48,6 +56,23 @@ Lightweight, portable 5-player UDP star-topology lockstep netplay + lobby + chat
 #define ZNET_LOBBY_LEN        40
 #define ZNET_START_LEN        12
 #define ZNET_CHAT_LEN         40
+#define ZNET_DISCOVER_LEN     8
+#define ZNET_ANNOUNCE_LEN     36
+#define ZNET_PING_LEN         8
+#define ZNET_SYNC_META_LEN    16
+#define ZNET_SYNC_DATA_HDR    10
+#define ZNET_SYNC_ACK_LEN     8
+#define ZNET_SYNC_CHUNK_SIZE  512u
+#define ZNET_SYNC_MAX_BYTES   (512u * 1024u)
+#define ZNET_SYNC_TIMEOUT_MS  8000u
+
+#define ZNET_VOICE_RATE       8000u
+#define ZNET_VOICE_FRAME      320
+#define ZNET_VOICE_ADPCM_LEN  160
+#define ZNET_VOICE_HDR_LEN    12
+#define ZNET_VOICE_PKT_LEN    (ZNET_VOICE_HDR_LEN + ZNET_VOICE_ADPCM_LEN)
+#define ZNET_VOICE_RING_SIZE  4096u
+#define ZNET_VOICE_RING_MASK  (ZNET_VOICE_RING_SIZE - 1u)
 
 /* ============================================================================
  * ZSNES externs (skipped in standalone unit tests)
@@ -73,10 +98,17 @@ extern char *Msgptr;
 extern unsigned int MessageOn;
 extern unsigned char EMUPause;
 extern unsigned char pressed[];
+extern size_t zst_save_mem_compressed(unsigned char *out_buf, size_t max_out);
+extern int zst_load_mem_compressed(const unsigned char *in_buf, size_t comp_len);
 #ifdef __WIN32__
 extern int CurKeyPos;
 extern int CurKeyReadPos;
 extern int KeyBuffer[16];
+#elif defined(__MSDOS__)
+extern int DSPBuffer[];
+extern unsigned int BufferSizeB;
+extern unsigned char SoundQuality;
+extern unsigned char StereoSound;
 #endif
 #else
 static unsigned char romloadskip = 0;
@@ -101,7 +133,18 @@ static unsigned char pressed[512];
 char NetIP[16] = "127.0.0.1";
 char NetPort[6] = "7845";
 unsigned char NetDelay = 2;
+unsigned char NetVoiceOn = 0;
+unsigned char NetVoicePTT = 1;
+unsigned char WinMicDev = 0;
 static void copyvid(void) {}
+static size_t zst_save_mem_compressed(unsigned char *out_buf, size_t max_out) {
+  if (!out_buf || max_out < 16) return 0;
+  memcpy(out_buf, "ZST_TEST_STATE__", 16);
+  return 16;
+}
+static int zst_load_mem_compressed(const unsigned char *in_buf, size_t comp_len) {
+  return (in_buf && comp_len >= 16 && memcmp(in_buf, "ZST_TEST_STATE__", 16) == 0) ? 1 : 0;
+}
 #endif
 
 /* ============================================================================
@@ -121,6 +164,12 @@ char ZNetStatusText[36] = "IDLE";
 char ZNetP1RomText[26] = "P1: NONE";
 char ZNetPlayersText[28] = "PLAYERS: 1/5";
 char ZNetMatchText[32] = "HOST OR JOIN A ROOM";
+char ZNetPingText[14] = "PING: --";
+#ifdef __WIN32__
+char ZNetMicText[32] = "DEFAULT";
+#else
+char ZNetMicText[32] = "DOS: LISTEN ONLY [RX]";
+#endif
 char ZNetChatLine0[44] = "";
 char ZNetChatLine1[44] = "";
 char ZNetChatLine2[44] = "";
@@ -149,6 +198,10 @@ typedef struct {
   uint32_t last_rx_ms;
   uint32_t last_chk_frame;
   uint32_t last_chk_val;
+  uint16_t sync_next;
+  uint8_t  sync_done;
+  uint32_t sync_last_tx_ms;
+  uint32_t ping_ms;
   char     rom[22];
 } znet_peer_t;
 
@@ -167,6 +220,42 @@ static uint32_t s_last_hb_ms = 0;
 static uint32_t s_last_gui_refresh_ms = 0;
 static uint32_t s_last_chk_frame = 0;
 static uint32_t s_last_chk_val = 0;
+
+/* LAN discovery & Ping state */
+static uint8_t  s_scanning = 0;
+static uint32_t s_scan_start_ms = 0;
+static uint32_t s_scan_last_tx_ms = 0;
+static uint16_t s_host_bind_port = ZNET_DEFAULT_PORT;
+static uint32_t s_last_ping_ms = 0;
+static uint32_t s_ping_ms = 0;
+static uint8_t  s_ping_valid = 0;
+
+/* On-demand compressed savestate sync state (allocated only during active sync) */
+static uint8_t  s_sync_mode = 0; /* 0 = none, 1 = host sending, 2 = client receiving */
+static uint8_t  s_sync_id = 0;
+static uint8_t *s_sync_buf = NULL;
+static uint32_t s_sync_len = 0;
+static uint16_t s_sync_chunks = 0;
+static uint16_t s_sync_rx_next = 0;
+static uint32_t s_sync_crc = 0;
+static uint32_t s_sync_start_ms = 0;
+static uint32_t s_sync_last_ack_ms = 0;
+static uint8_t  s_sync_completed = 0;
+
+/* Voice Chat (IMA ADPCM 4-bit, 8 kHz mono, lock-free SPSC playback ring) */
+static int16_t  s_voice_ring[ZNET_VOICE_RING_SIZE];
+static volatile uint32_t s_voice_wr = 0;
+static volatile uint32_t s_voice_rd = 0;
+static uint32_t s_voice_phase = 0;
+static int16_t  s_voice_cur = 0;
+static int16_t  s_voice_next = 0;
+static uint16_t s_voice_tx_seq = 0;
+static int16_t  s_voice_enc_pred = 0;
+static uint8_t  s_voice_enc_idx = 0;
+static uint8_t  s_voice_vox_hold = 0;
+static uint32_t s_voice_last_rx_ms = 0;
+static uint8_t  s_voice_dos_locked = 0;
+static const uint32_t s_sound_rates[7] = { 8000u, 11025u, 22050u, 44100u, 16000u, 32000u, 48000u };
 
 /* Local ROM cache */
 static uint8_t  s_local_rom_ok = 0;
@@ -422,6 +511,7 @@ static uint32_t znet_compute_checksum(void) {
 #endif
 #include <windows.h>
 #include <winsock.h>
+#include <mmsystem.h>
 
 static SOCKET   s_sock = INVALID_SOCKET;
 static int      s_wsa_ok = 0;
@@ -495,6 +585,7 @@ static int znet_sock_open(uint16_t bind_port) {
     s_sock = INVALID_SOCKET;
     return 0;
   }
+  setsockopt(s_sock, SOL_SOCKET, SO_BROADCAST, (const char *)&opt, sizeof(opt));
   return 1;
 }
 
@@ -533,6 +624,7 @@ static int znet_sock_recv(uint32_t *ip_out, uint16_t *port_out, uint8_t *buf, in
 
 #include <time.h>
 #include <dpmi.h>
+#include <go32.h>
 #include <tcp.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -628,6 +720,7 @@ static int znet_sock_open(uint16_t bind_port) {
     znet_copy_safe(s_init_err, sizeof(s_init_err), "PORT BIND FAILED");
     return 0;
   }
+  setsockopt(s_sock, SOL_SOCKET, SO_BROADCAST, (const char *)&opt, sizeof(opt));
   return 1;
 }
 
@@ -737,6 +830,318 @@ static int znet_sock_recv(uint32_t *ip_out, uint16_t *port_out, uint8_t *buf, in
   (void)ip_out; (void)port_out; (void)buf; (void)max_len; return 0;
 }
 
+#endif
+
+/* ============================================================================
+ * IMA ADPCM 4-bit codec (pure integer, zero float, PII 450 MHz friendly)
+ * ============================================================================ */
+static const int16_t s_ima_step_tab[89] = {
+     7,    8,    9,   10,   11,   12,   13,   14,   16,   17,
+    19,   21,   23,   25,   28,   31,   34,   37,   41,   45,
+    50,   55,   60,   66,   73,   80,   88,   97,  107,  118,
+   130,  143,  157,  173,  190,  209,  230,  253,  279,  307,
+   337,  371,  408,  449,  494,  544,  598,  658,  724,  796,
+   876,  963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066,
+  2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358,
+  5894, 6484, 7132, 7845, 8630, 9493,10442,11487,12635,13899,
+ 15289,16818,18500,20350,22385,24623,27086,29794,32767
+};
+
+static const int8_t s_ima_idx_tab[16] = {
+  -1, -1, -1, -1, 2, 4, 6, 8,
+  -1, -1, -1, -1, 2, 4, 6, 8
+};
+
+void ZNetImaEncode(const int16_t *pcm, int count, uint8_t *out, int16_t *predictor, uint8_t *step_idx) {
+  int32_t pred = predictor ? (int32_t)(*predictor) : 0;
+  int idx = step_idx ? (int)(*step_idx) : 0;
+  int i;
+  if (idx < 0) idx = 0;
+  if (idx > 88) idx = 88;
+
+  for (i = 0; i < count; i++) {
+    int32_t step = s_ima_step_tab[idx];
+    int32_t diff = (int32_t)pcm[i] - pred;
+    uint8_t code = 0;
+    int32_t diffq;
+
+    if (diff < 0) { code = 8; diff = -diff; }
+    diffq = step >> 3;
+    if (diff >= step) { code |= 4; diff -= step; diffq += step; }
+    step >>= 1;
+    if (diff >= step) { code |= 2; diff -= step; diffq += step; }
+    step >>= 1;
+    if (diff >= step) { code |= 1; diffq += step; }
+
+    if (code & 8) pred -= diffq;
+    else          pred += diffq;
+    if (pred > 32767) pred = 32767;
+    else if (pred < -32768) pred = -32768;
+
+    idx += s_ima_idx_tab[code];
+    if (idx < 0) idx = 0;
+    else if (idx > 88) idx = 88;
+
+    if ((i & 1) == 0) out[i >> 1] = code & 0x0Fu;
+    else              out[i >> 1] |= (uint8_t)((code & 0x0Fu) << 4);
+  }
+  if (predictor) *predictor = (int16_t)pred;
+  if (step_idx)  *step_idx  = (uint8_t)idx;
+}
+
+void ZNetImaDecode(const uint8_t *in, int count, int16_t *pcm, int16_t predictor, uint8_t step_idx) {
+  int32_t pred = (int32_t)predictor;
+  int idx = (int)step_idx;
+  int i;
+  if (idx < 0) idx = 0;
+  if (idx > 88) idx = 88;
+
+  for (i = 0; i < count; i++) {
+    uint8_t code = (i & 1) ? (uint8_t)((in[i >> 1] >> 4) & 0x0Fu) : (uint8_t)(in[i >> 1] & 0x0Fu);
+    int32_t step = s_ima_step_tab[idx];
+    int32_t diffq = step >> 3;
+    if (code & 4) diffq += step;
+    if (code & 2) diffq += (step >> 1);
+    if (code & 1) diffq += (step >> 2);
+
+    if (code & 8) pred -= diffq;
+    else          pred += diffq;
+    if (pred > 32767) pred = 32767;
+    else if (pred < -32768) pred = -32768;
+
+    idx += s_ima_idx_tab[code];
+    if (idx < 0) idx = 0;
+    else if (idx > 88) idx = 88;
+
+    pcm[i] = (int16_t)pred;
+  }
+}
+
+/* Lock-free SPSC voice RX ring push (called on main thread) */
+static void znet_voice_push_rx(const int16_t *samples, int count) {
+  uint32_t wr = s_voice_wr;
+  uint32_t rd = s_voice_rd;
+  int i;
+  /* Prevent latency buildup (> 300 ms): drop incoming frame if ring is nearly full */
+  if ((uint32_t)(wr - rd) + (uint32_t)count >= ZNET_VOICE_RING_SIZE - 64u) {
+    return;
+  }
+  for (i = 0; i < count; i++) {
+    s_voice_ring[wr & ZNET_VOICE_RING_MASK] = samples[i];
+    wr++;
+  }
+  s_voice_wr = wr;
+}
+
+static void znet_voice_reset_rx(void) {
+  s_voice_rd = s_voice_wr;
+  s_voice_phase = 0;
+  s_voice_cur = 0;
+  s_voice_next = 0;
+  s_voice_enc_pred = 0;
+  s_voice_enc_idx = 0;
+  s_voice_vox_hold = 0;
+}
+
+#if defined(__MSDOS__) && defined(WATT32) && !defined(ZNET_STANDALONE)
+static void znet_voice_lock_dos_mem(void) {
+  if (s_voice_dos_locked) return;
+  _go32_dpmi_lock_data((void *)s_voice_ring, sizeof(s_voice_ring));
+  _go32_dpmi_lock_data((void *)&s_voice_wr, sizeof(s_voice_wr));
+  _go32_dpmi_lock_data((void *)&s_voice_rd, sizeof(s_voice_rd));
+  _go32_dpmi_lock_data((void *)&s_voice_phase, sizeof(s_voice_phase));
+  _go32_dpmi_lock_data((void *)&s_voice_cur, sizeof(s_voice_cur));
+  _go32_dpmi_lock_data((void *)&s_voice_next, sizeof(s_voice_next));
+  _go32_dpmi_lock_data((void *)s_sound_rates, sizeof(s_sound_rates));
+  s_voice_dos_locked = 1;
+}
+#endif
+
+/* Win32 16-bit PCM voice mixer (0% CPU when NetVoiceOn == 0) */
+void ZNetVoiceMixInt16(short *buf, int total_samples, unsigned int sample_rate, unsigned char stereo) {
+  uint32_t wr, rd, avail, step;
+  int i, frames;
+  if (!NetVoiceOn || ZNetState < ZNET_STATE_LOBBY || !buf || total_samples <= 0) return;
+  wr = s_voice_wr;
+  rd = s_voice_rd;
+  avail = (uint32_t)(wr - rd);
+  if (avail == 0u && s_voice_cur == 0 && s_voice_next == 0) return;
+
+  if (avail > 2000u) {
+    rd = wr - 640u;
+    s_voice_cur = s_voice_ring[rd & ZNET_VOICE_RING_MASK];
+    rd++;
+    s_voice_next = s_voice_ring[rd & ZNET_VOICE_RING_MASK];
+    rd++;
+  }
+  if (sample_rate < 8000u) sample_rate = 8000u;
+  step = (ZNET_VOICE_RATE << 16) / sample_rate;
+  frames = stereo ? (total_samples >> 1) : total_samples;
+
+  for (i = 0; i < frames; i++) {
+    int32_t frac = (int32_t)(s_voice_phase & 0xFFFFu);
+    int32_t v = (int32_t)s_voice_cur + ((((int32_t)s_voice_next - (int32_t)s_voice_cur) * frac) >> 16);
+    if (stereo) {
+      int32_t l = (int32_t)buf[i * 2] + v;
+      int32_t r = (int32_t)buf[i * 2 + 1] + v;
+      if (l > 32767) l = 32767; else if (l < -32768) l = -32768;
+      if (r > 32767) r = 32767; else if (r < -32768) r = -32768;
+      buf[i * 2] = (short)l;
+      buf[i * 2 + 1] = (short)r;
+    } else {
+      int32_t m = (int32_t)buf[i] + v;
+      if (m > 32767) m = 32767; else if (m < -32768) m = -32768;
+      buf[i] = (short)m;
+    }
+    s_voice_phase += step;
+    while (s_voice_phase >= 65536u) {
+      s_voice_phase -= 65536u;
+      s_voice_cur = s_voice_next;
+      if (rd != wr) {
+        s_voice_next = s_voice_ring[rd & ZNET_VOICE_RING_MASK];
+        rd++;
+      } else {
+        s_voice_next = 0;
+      }
+    }
+  }
+  s_voice_rd = rd;
+}
+
+/* DOS IRQ-safe 32-bit DSPBuffer voice mixer (pure integer, zero FPU, zero syscalls) */
+void ZNetVoiceMixDOS(void) {
+#if defined(__MSDOS__) && !defined(ZNET_STANDALONE)
+  uint32_t wr, rd, avail, step, rate;
+  unsigned int i, frames, total;
+  unsigned char stereo;
+  if (!NetVoiceOn || ZNetState < ZNET_STATE_LOBBY) return;
+  wr = s_voice_wr;
+  rd = s_voice_rd;
+  avail = (uint32_t)(wr - rd);
+  if (avail == 0u && s_voice_cur == 0 && s_voice_next == 0) return;
+
+  if (avail > 2000u) {
+    rd = wr - 640u;
+    s_voice_cur = s_voice_ring[rd & ZNET_VOICE_RING_MASK];
+    rd++;
+    s_voice_next = s_voice_ring[rd & ZNET_VOICE_RING_MASK];
+    rd++;
+  }
+  rate = (SoundQuality < 7) ? s_sound_rates[SoundQuality] : 22050u;
+  step = (ZNET_VOICE_RATE << 16) / rate;
+  total = BufferSizeB;
+  stereo = StereoSound;
+  frames = stereo ? (total >> 1) : total;
+
+  for (i = 0; i < frames; i++) {
+    int32_t frac = (int32_t)(s_voice_phase & 0xFFFFu);
+    int32_t v = (int32_t)s_voice_cur + ((((int32_t)s_voice_next - (int32_t)s_voice_cur) * frac) >> 16);
+    if (stereo) {
+      DSPBuffer[i * 2]     += (int)v;
+      DSPBuffer[i * 2 + 1] += (int)v;
+    } else {
+      DSPBuffer[i] += (int)v;
+    }
+    s_voice_phase += step;
+    while (s_voice_phase >= 65536u) {
+      s_voice_phase -= 65536u;
+      s_voice_cur = s_voice_next;
+      if (rd != wr) {
+        s_voice_next = s_voice_ring[rd & ZNET_VOICE_RING_MASK];
+        rd++;
+      } else {
+        s_voice_next = 0;
+      }
+    }
+  }
+  s_voice_rd = rd;
+#endif
+}
+
+/* ============================================================================
+ * Win32 Microphone Capture (WINMM.DLL CALLBACK_NULL — Win95/98SE..Win11)
+ * ============================================================================ */
+#if defined(__WIN32__) && !defined(ZNET_STANDALONE)
+#define ZNET_MIC_BUFS 4
+#define ZNET_MAX_MICS 16
+static HWAVEIN  s_hWaveIn = NULL;
+static WAVEHDR  s_micHdr[ZNET_MIC_BUFS];
+static int16_t  s_micPcm[ZNET_MIC_BUFS][ZNET_VOICE_FRAME];
+static int      s_micOpen = 0;
+static int      s_micEnumDone = 0;
+static int      s_micCount = 1;
+static char     s_micNames[ZNET_MAX_MICS][28];
+static uint32_t s_micRetryMs = 0;
+
+static void znet_mic_enumerate(void) {
+  UINT n, i;
+  strcpy(s_micNames[0], "DEFAULT");
+  s_micCount = 1;
+  n = waveInGetNumDevs();
+  for (i = 0; i < n && s_micCount < ZNET_MAX_MICS; i++) {
+    WAVEINCAPSA caps;
+    if (waveInGetDevCapsA(i, &caps, sizeof(caps)) == MMSYSERR_NOERROR) {
+      znet_copy_safe(s_micNames[s_micCount], sizeof(s_micNames[s_micCount]), caps.szPname);
+      if (!s_micNames[s_micCount][0]) snprintf(s_micNames[s_micCount], sizeof(s_micNames[s_micCount]), "MIC %u", i + 1);
+      s_micCount++;
+    }
+  }
+  if (WinMicDev >= (unsigned char)s_micCount) WinMicDev = 0;
+  strcpy(ZNetMicText, s_micNames[WinMicDev]);
+  s_micEnumDone = 1;
+}
+
+static void znet_mic_close(void) {
+  int i;
+  if (!s_micOpen || !s_hWaveIn) return;
+  waveInReset(s_hWaveIn);
+  for (i = 0; i < ZNET_MIC_BUFS; i++) {
+    waveInUnprepareHeader(s_hWaveIn, &s_micHdr[i], sizeof(WAVEHDR));
+  }
+  waveInClose(s_hWaveIn);
+  s_hWaveIn = NULL;
+  s_micOpen = 0;
+}
+
+static void znet_mic_open(void) {
+  WAVEFORMATEX wfx;
+  UINT devId;
+  int i;
+  if (s_micOpen) return;
+  if (!s_micEnumDone) znet_mic_enumerate();
+  memset(&wfx, 0, sizeof(wfx));
+  wfx.wFormatTag = WAVE_FORMAT_PCM;
+  wfx.nChannels = 1;
+  wfx.nSamplesPerSec = ZNET_VOICE_RATE;
+  wfx.wBitsPerSample = 16;
+  wfx.nBlockAlign = 2;
+  wfx.nAvgBytesPerSec = ZNET_VOICE_RATE * 2;
+  devId = (WinMicDev == 0) ? WAVE_MAPPER : (UINT)(WinMicDev - 1);
+  if (waveInOpen(&s_hWaveIn, devId, &wfx, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
+    if (devId != WAVE_MAPPER) {
+      if (waveInOpen(&s_hWaveIn, WAVE_MAPPER, &wfx, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
+        s_hWaveIn = NULL;
+        return;
+      }
+    } else {
+      s_hWaveIn = NULL;
+      return;
+    }
+  }
+  for (i = 0; i < ZNET_MIC_BUFS; i++) {
+    memset(&s_micHdr[i], 0, sizeof(WAVEHDR));
+    s_micHdr[i].lpData = (LPSTR)s_micPcm[i];
+    s_micHdr[i].dwBufferLength = (DWORD)(ZNET_VOICE_FRAME * sizeof(int16_t));
+    waveInPrepareHeader(s_hWaveIn, &s_micHdr[i], sizeof(WAVEHDR));
+    waveInAddBuffer(s_hWaveIn, &s_micHdr[i], sizeof(WAVEHDR));
+  }
+  waveInStart(s_hWaveIn);
+  s_micOpen = 1;
+}
+#else
+static void znet_mic_enumerate(void) {}
+static void znet_mic_close(void) {}
+static void znet_mic_open(void) {}
 #endif
 
 /* ============================================================================
@@ -885,6 +1290,223 @@ static void znet_send_host_input5(uint32_t frame) {
   znet_broadcast(pkt, ZNET_INPUT5_LEN, -1);
 }
 
+static void znet_ip_to_str(uint32_t ip_net, char *dst, size_t cap) {
+  const uint8_t *b = (const uint8_t *)&ip_net;
+  snprintf(dst, cap, "%u.%u.%u.%u", (unsigned)b[0], (unsigned)b[1], (unsigned)b[2], (unsigned)b[3]);
+}
+
+static uint32_t znet_buf_hash(const uint8_t *data, uint32_t len) {
+  uint32_t h = 2166136261u, i;
+  for (i = 0; i < len; i++) {
+    h ^= (uint32_t)data[i];
+    h *= 16777619u;
+  }
+  return h;
+}
+
+static void znet_send_voice_pkt(const int16_t *pcm) {
+  uint8_t pkt[ZNET_VOICE_PKT_LEN];
+  int16_t init_pred = s_voice_enc_pred;
+  uint8_t init_idx = s_voice_enc_idx;
+  wr16(pkt + 0, ZNET_MAGIC);
+  pkt[2] = ZNET_PKT_VOICE;
+  pkt[3] = (uint8_t)(ZNetLocalSlot + 1);
+  wr16(pkt + 4, s_voice_tx_seq++);
+  wr16(pkt + 6, (uint16_t)init_pred);
+  pkt[8] = init_idx;
+  wr16(pkt + 9, (uint16_t)ZNET_VOICE_FRAME);
+  pkt[11] = 0;
+  ZNetImaEncode(pcm, ZNET_VOICE_FRAME, pkt + ZNET_VOICE_HDR_LEN, &s_voice_enc_pred, &s_voice_enc_idx);
+  znet_broadcast(pkt, ZNET_VOICE_PKT_LEN, -1);
+}
+
+static void znet_voice_poll_capture(void) {
+#if defined(__WIN32__) && !defined(ZNET_STANDALONE)
+  int i;
+  uint32_t now;
+  if (!NetVoiceOn || (ZNetState != ZNET_STATE_LOBBY && ZNetState != ZNET_STATE_PLAYING)) {
+    if (s_micOpen) znet_mic_close();
+    return;
+  }
+  now = znet_now_ms();
+  if (!s_micOpen) {
+    if ((uint32_t)(now - s_micRetryMs) >= 2000u) {
+      s_micRetryMs = now;
+      znet_mic_open();
+    }
+    return;
+  }
+  for (i = 0; i < ZNET_MIC_BUFS; i++) {
+    if (s_micHdr[i].dwFlags & WHDR_DONE) {
+      int talk = 0;
+      if (NetVoicePTT) {
+        if (!ZNetChatOpen) {
+          talk = (pressed[47] != 0) || ((GetAsyncKeyState('V') & 0x8000) != 0);
+        }
+      } else {
+        int j, peak = 0;
+        for (j = 0; j < ZNET_VOICE_FRAME; j++) {
+          int v = s_micPcm[i][j];
+          if (v < 0) v = -v;
+          if (v > peak) peak = v;
+        }
+        if (peak >= 550) s_voice_vox_hold = 6;
+        if (s_voice_vox_hold > 0) { talk = 1; s_voice_vox_hold--; }
+      }
+      if (talk) {
+        znet_send_voice_pkt(s_micPcm[i]);
+      } else {
+        s_voice_enc_pred = 0;
+        s_voice_enc_idx = 0;
+      }
+      s_micHdr[i].dwFlags &= ~WHDR_DONE;
+      waveInAddBuffer(s_hWaveIn, &s_micHdr[i], sizeof(WAVEHDR));
+    }
+  }
+#elif defined(__MSDOS__) && defined(WATT32) && !defined(ZNET_STANDALONE)
+  if (NetVoiceOn && (ZNetState == ZNET_STATE_LOBBY || ZNetState == ZNET_STATE_PLAYING)) {
+    znet_voice_lock_dos_mem();
+  }
+#endif
+}
+
+static void znet_send_discover(void) {
+  uint8_t pkt[ZNET_DISCOVER_LEN];
+  uint16_t port = znet_parse_port();
+  memset(pkt, 0, sizeof(pkt));
+  wr16(pkt + 0, ZNET_MAGIC);
+  pkt[2] = ZNET_PKT_DISCOVER;
+  pkt[3] = ZNET_PROTO_VER;
+  wr16(pkt + 4, port);
+  znet_sock_send(0xFFFFFFFFu, port, pkt, ZNET_DISCOVER_LEN);
+  znet_sock_send(znet_parse_ip("127.0.0.1"), port, pkt, ZNET_DISCOVER_LEN);
+}
+
+static void znet_send_announce_to(uint32_t ip, uint16_t port) {
+  uint8_t pkt[ZNET_ANNOUNCE_LEN];
+  memset(pkt, 0, sizeof(pkt));
+  wr16(pkt + 0, ZNET_MAGIC);
+  pkt[2] = ZNET_PKT_ANNOUNCE;
+  pkt[3] = ZNetPlayerCount;
+  wr16(pkt + 4, s_host_bind_port);
+  wr32(pkt + 6, s_local_crc);
+  znet_copy_bounded((char *)(pkt + 10), 21, s_local_rom);
+  znet_sock_send(ip, port, pkt, ZNET_ANNOUNCE_LEN);
+}
+
+static void znet_send_ping(uint32_t now) {
+  uint8_t pkt[ZNET_PING_LEN];
+  wr16(pkt + 0, ZNET_MAGIC);
+  pkt[2] = ZNET_PKT_PING;
+  pkt[3] = ZNetLocalSlot;
+  wr32(pkt + 4, now);
+  znet_broadcast(pkt, ZNET_PING_LEN, -1);
+}
+
+static void znet_update_ping_text(void) {
+  if (!s_ping_valid || ZNetState < ZNET_STATE_LOBBY) {
+    strcpy(ZNetPingText, "PING: --");
+  } else if (s_ping_ms == 0u) {
+    strcpy(ZNetPingText, "PING: <1MS");
+  } else {
+    unsigned int ms = (s_ping_ms > 9999u) ? 9999u : (unsigned int)s_ping_ms;
+    snprintf(ZNetPingText, sizeof(ZNetPingText), "PING:%uMS", ms);
+  }
+}
+
+static void znet_sync_abort(void) {
+  if (s_sync_buf) { free(s_sync_buf); s_sync_buf = NULL; }
+  s_sync_mode = 0;
+  s_sync_len = 0;
+  s_sync_chunks = 0;
+  s_sync_rx_next = 0;
+}
+
+static void znet_send_sync_meta_to(uint32_t ip, uint16_t port) {
+  uint8_t pkt[ZNET_SYNC_META_LEN];
+  memset(pkt, 0, sizeof(pkt));
+  wr16(pkt + 0, ZNET_MAGIC);
+  pkt[2] = ZNET_PKT_SYNC_META;
+  pkt[3] = s_sync_id;
+  wr32(pkt + 4, s_sync_len);
+  wr16(pkt + 8, s_sync_chunks);
+  wr32(pkt + 10, s_sync_crc);
+  znet_sock_send(ip, port, pkt, ZNET_SYNC_META_LEN);
+}
+
+static void znet_send_sync_chunk_to(uint32_t ip, uint16_t port, uint16_t idx) {
+  uint8_t pkt[ZNET_SYNC_DATA_HDR + ZNET_SYNC_CHUNK_SIZE];
+  uint32_t off, rem;
+  if (!s_sync_buf || idx >= s_sync_chunks) return;
+  off = (uint32_t)idx * ZNET_SYNC_CHUNK_SIZE;
+  rem = s_sync_len - off;
+  if (rem > ZNET_SYNC_CHUNK_SIZE) rem = ZNET_SYNC_CHUNK_SIZE;
+  wr16(pkt + 0, ZNET_MAGIC);
+  pkt[2] = ZNET_PKT_SYNC_DATA;
+  pkt[3] = s_sync_id;
+  wr16(pkt + 4, idx);
+  wr16(pkt + 6, (uint16_t)rem);
+  wr16(pkt + 8, 0);
+  memcpy(pkt + ZNET_SYNC_DATA_HDR, s_sync_buf + off, rem);
+  znet_sock_send(ip, port, pkt, (int)(ZNET_SYNC_DATA_HDR + rem));
+}
+
+static void znet_send_sync_ack(uint16_t next_chunk) {
+  uint8_t pkt[ZNET_SYNC_ACK_LEN];
+  if (!s_peers[0].connected) return;
+  memset(pkt, 0, sizeof(pkt));
+  wr16(pkt + 0, ZNET_MAGIC);
+  pkt[2] = ZNET_PKT_SYNC_ACK;
+  pkt[3] = s_sync_id;
+  wr16(pkt + 4, next_chunk);
+  znet_sock_send(s_peers[0].ip, s_peers[0].port, pkt, ZNET_SYNC_ACK_LEN);
+}
+
+static void znet_reset_rings(void);
+
+static void znet_sync_tick(void) {
+  uint32_t now;
+  int i, all_done;
+  if (s_sync_mode == 0) return;
+  now = znet_now_ms();
+  if ((uint32_t)(now - s_sync_start_ms) >= ZNET_SYNC_TIMEOUT_MS) {
+    znet_sync_abort();
+    znet_set_status("STATE SYNC TIMED OUT");
+    znet_show_osd("STATE SYNC TIMED OUT", 180);
+    return;
+  }
+  if (s_sync_mode == 1 && ZNetIsHost) {
+    all_done = 1;
+    for (i = 1; i < ZNET_MAX_PLAYERS; i++) {
+      if (!s_peers[i].connected) continue;
+      if (s_peers[i].sync_done) continue;
+      all_done = 0;
+      if ((uint32_t)(now - s_peers[i].sync_last_tx_ms) >= 12u) {
+        int b;
+        if (s_peers[i].sync_next == 0) {
+          znet_send_sync_meta_to(s_peers[i].ip, s_peers[i].port);
+        }
+        for (b = 0; b < 6 && (uint32_t)(s_peers[i].sync_next + b) < (uint32_t)s_sync_chunks; b++) {
+          znet_send_sync_chunk_to(s_peers[i].ip, s_peers[i].port, (uint16_t)(s_peers[i].sync_next + b));
+        }
+        s_peers[i].sync_last_tx_ms = now;
+      }
+    }
+    if (all_done) {
+      znet_sync_abort();
+      znet_reset_rings();
+      s_sync_completed = 1;
+      znet_set_status("STATE SYNCED");
+      znet_show_osd("STATE SYNCED!", 180);
+    }
+  } else if (s_sync_mode == 2 && !ZNetIsHost) {
+    if ((uint32_t)(now - s_sync_last_ack_ms) >= 60u) {
+      znet_send_sync_ack(s_sync_rx_next);
+      s_sync_last_ack_ms = now;
+    }
+  }
+}
+
 static void znet_reset_rings(void) {
   uint32_t i;
   memset(s_ring, 0, sizeof(s_ring));
@@ -1029,7 +1651,7 @@ static int znet_all_frame_ready(uint32_t f) {
 
 /* Drain incoming UDP packets */
 static void znet_drain_packets(void) {
-  uint8_t buf[64];
+  uint8_t buf[600];
   uint32_t src_ip = 0;
   uint16_t src_port = 0;
   uint32_t now = znet_now_ms();
@@ -1042,6 +1664,177 @@ static void znet_drain_packets(void) {
     if (rd16(buf) != ZNET_MAGIC) continue;
     type = buf[2];
     slot = znet_find_peer(src_ip, src_port);
+
+    /* LAN Discovery: Host replies to DISCOVER while in HOSTING or LOBBY */
+    if (type == ZNET_PKT_DISCOVER && n >= ZNET_DISCOVER_LEN) {
+      if (ZNetIsHost && (ZNetState == ZNET_STATE_HOSTING || ZNetState == ZNET_STATE_LOBBY)) {
+        znet_refresh_local_rom();
+        znet_send_announce_to(src_ip, src_port);
+      }
+      continue;
+    }
+
+    /* LAN Discovery: Scanning client receives ANNOUNCE */
+    if (type == ZNET_PKT_ANNOUNCE && n >= ZNET_ANNOUNCE_LEN && s_scanning && ZNetState == ZNET_STATE_IDLE) {
+      char ipbuf[16], rombuf[22], st[36], mt[32];
+      uint16_t hport = rd16(buf + 4);
+      int pcnt = buf[3];
+      znet_ip_to_str(src_ip, ipbuf, sizeof(ipbuf));
+      strncpy(NetIP, ipbuf, sizeof(NetIP) - 1);
+      NetIP[sizeof(NetIP) - 1] = '\0';
+      if (hport >= 1024) {
+        snprintf(NetPort, sizeof(NetPort), "%u", (unsigned)hport);
+      }
+      memcpy(rombuf, buf + 10, 21);
+      rombuf[21] = '\0';
+      if (!rombuf[0]) strcpy(rombuf, "ROOM");
+      snprintf(st, sizeof(st), "FOUND %s", ipbuf);
+      snprintf(mt, sizeof(mt), "LAN: %.18s [%d/5]", rombuf, pcnt > 0 ? pcnt : 1);
+      s_scanning = 0;
+      znet_sock_close();
+      znet_set_status(st);
+      znet_copy_safe(ZNetMatchText, sizeof(ZNetMatchText), mt);
+      continue;
+    }
+
+    /* Ping / Pong RTT measurement */
+    if (type == ZNET_PKT_PING && n >= ZNET_PING_LEN && slot >= 0) {
+      uint8_t pong[ZNET_PING_LEN];
+      s_peers[slot].last_rx_ms = now;
+      wr16(pong + 0, ZNET_MAGIC);
+      pong[2] = ZNET_PKT_PONG;
+      pong[3] = ZNetLocalSlot;
+      wr32(pong + 4, rd32(buf + 4));
+      znet_sock_send(src_ip, src_port, pong, ZNET_PING_LEN);
+      continue;
+    }
+
+    if (type == ZNET_PKT_PONG && n >= ZNET_PING_LEN && slot >= 0) {
+      uint32_t sent_ts = rd32(buf + 4);
+      uint32_t rtt = (uint32_t)(now - sent_ts);
+      s_peers[slot].last_rx_ms = now;
+      if (rtt < 9999u) {
+        s_peers[slot].ping_ms = rtt;
+        if (!s_ping_valid) {
+          s_ping_ms = rtt;
+          s_ping_valid = 1;
+        } else {
+          s_ping_ms = (s_ping_ms * 3u + rtt + 2u) >> 2;
+        }
+        znet_update_ping_text();
+      }
+      continue;
+    }
+
+    /* Fire-and-forget Voice Chat (8 kHz IMA ADPCM, never stalls lockstep) */
+    if (type == ZNET_PKT_VOICE && n >= ZNET_VOICE_PKT_LEN && slot >= 0) {
+      s_peers[slot].last_rx_ms = now;
+      if (ZNetIsHost) {
+        /* Relay voice frame to all other connected peers */
+        znet_broadcast(buf, ZNET_VOICE_PKT_LEN, slot);
+      }
+      if (NetVoiceOn) {
+        int16_t pcm[ZNET_VOICE_FRAME];
+        int16_t pred = (int16_t)rd16(buf + 6);
+        uint8_t idx = buf[8];
+        uint16_t nsamp = rd16(buf + 9);
+        if (nsamp == ZNET_VOICE_FRAME) {
+          ZNetImaDecode(buf + ZNET_VOICE_HDR_LEN, ZNET_VOICE_FRAME, pcm, pred, idx);
+          znet_voice_push_rx(pcm, ZNET_VOICE_FRAME);
+          s_voice_last_rx_ms = now;
+        }
+      }
+      continue;
+    }
+
+    /* On-demand Savestate Sync: Client receives SYNC_META */
+    if (type == ZNET_PKT_SYNC_META && n >= ZNET_SYNC_META_LEN && !ZNetIsHost && slot == 0 && ZNetState == ZNET_STATE_PLAYING) {
+      uint8_t sid = buf[3];
+      uint32_t tlen = rd32(buf + 4);
+      uint16_t tchunks = rd16(buf + 8);
+      uint32_t tcrc = rd32(buf + 10);
+      s_peers[0].last_rx_ms = now;
+      if (tlen > 0 && tlen <= ZNET_SYNC_MAX_BYTES && tchunks > 0 &&
+          ((uint32_t)tchunks * ZNET_SYNC_CHUNK_SIZE) >= tlen) {
+        if (s_sync_mode != 2 || s_sync_id != sid) {
+          znet_sync_abort();
+          s_sync_buf = (uint8_t *)malloc(tlen);
+          if (s_sync_buf) {
+            s_sync_mode = 2;
+            s_sync_id = sid;
+            s_sync_len = tlen;
+            s_sync_chunks = tchunks;
+            s_sync_rx_next = 0;
+            s_sync_crc = tcrc;
+            s_sync_start_ms = now;
+            s_sync_last_ack_ms = now;
+            znet_set_status("SYNCING STATE...");
+            znet_show_osd("SYNCING STATE...", 120);
+          }
+        }
+        znet_send_sync_ack(s_sync_rx_next);
+      }
+      continue;
+    }
+
+    /* On-demand Savestate Sync: Client receives SYNC_DATA */
+    if (type == ZNET_PKT_SYNC_DATA && n >= ZNET_SYNC_DATA_HDR && !ZNetIsHost && slot == 0 && s_sync_mode == 2) {
+      uint8_t sid = buf[3];
+      uint16_t idx = rd16(buf + 4);
+      uint16_t plen = rd16(buf + 6);
+      s_peers[0].last_rx_ms = now;
+      if (sid == s_sync_id && s_sync_buf && plen > 0 && plen <= ZNET_SYNC_CHUNK_SIZE &&
+          n >= (int)(ZNET_SYNC_DATA_HDR + plen)) {
+        if (idx == s_sync_rx_next) {
+          uint32_t off = (uint32_t)idx * ZNET_SYNC_CHUNK_SIZE;
+          if (off + plen <= s_sync_len) {
+            memcpy(s_sync_buf + off, buf + ZNET_SYNC_DATA_HDR, plen);
+            s_sync_rx_next++;
+            if (s_sync_rx_next == s_sync_chunks) {
+              uint32_t got_crc = znet_buf_hash(s_sync_buf, s_sync_len);
+              if (got_crc == s_sync_crc && zst_load_mem_compressed(s_sync_buf, s_sync_len)) {
+                znet_sync_abort();
+                znet_reset_rings();
+                s_sync_completed = 1;
+                znet_send_sync_ack(0xFFFFu);
+                znet_send_sync_ack(0xFFFFu);
+                znet_send_sync_ack(0xFFFFu);
+                znet_set_status("STATE SYNCED");
+                znet_show_osd("STATE SYNCED!", 180);
+              } else {
+                znet_sync_abort();
+                znet_set_status("STATE SYNC FAILED");
+                znet_show_osd("STATE SYNC FAILED", 180);
+              }
+            } else if ((s_sync_rx_next & 3u) == 0u) {
+              znet_send_sync_ack(s_sync_rx_next);
+              s_sync_last_ack_ms = now;
+            }
+          }
+        } else if (idx > s_sync_rx_next) {
+          /* Out-of-order: immediately tell Host which chunk we need */
+          znet_send_sync_ack(s_sync_rx_next);
+          s_sync_last_ack_ms = now;
+        }
+      }
+      continue;
+    }
+
+    /* On-demand Savestate Sync: Host receives SYNC_ACK */
+    if (type == ZNET_PKT_SYNC_ACK && n >= ZNET_SYNC_ACK_LEN && ZNetIsHost && slot >= 1 && s_sync_mode == 1) {
+      uint8_t sid = buf[3];
+      uint16_t next_ch = rd16(buf + 4);
+      s_peers[slot].last_rx_ms = now;
+      if (sid == s_sync_id) {
+        if (next_ch == 0xFFFFu) {
+          s_peers[slot].sync_done = 1;
+        } else if (next_ch <= s_sync_chunks) {
+          s_peers[slot].sync_next = next_ch;
+          s_peers[slot].sync_last_tx_ms = 0; /* trigger immediate next burst */
+        }
+      }
+      continue;
+    }
 
     if (type == ZNET_PKT_BYE && slot >= 0) {
       if (ZNetIsHost) {
@@ -1371,6 +2164,12 @@ void ZNetHost(void) {
 
   memset(s_peers, 0, sizeof(s_peers));
   znet_refresh_local_rom();
+  s_scanning = 0;
+  s_host_bind_port = port;
+  s_ping_valid = 0;
+  s_ping_ms = 0;
+  s_sync_completed = 0;
+  znet_update_ping_text();
   ZNetState = ZNET_STATE_HOSTING;
   ZNetIsHost = 1;
   ZNetLocalSlot = 0;
@@ -1434,6 +2233,9 @@ void ZNetStop(void) {
   if (ZNetState == ZNET_STATE_LOBBY || ZNetState == ZNET_STATE_PLAYING) {
     znet_send_4byte(ZNET_PKT_BYE, (uint8_t)(ZNetLocalSlot + 1), -1);
   }
+  znet_sync_abort();
+  znet_mic_close();
+  znet_voice_reset_rx();
   znet_sock_close();
   memset(s_peers, 0, sizeof(s_peers));
   ZNetActive = 0;
@@ -1447,9 +2249,117 @@ void ZNetStop(void) {
   s_active_mask = 1;
   s_desynced = 0;
   s_local_in_menu = 0;
+  s_scanning = 0;
+  s_ping_valid = 0;
+  s_ping_ms = 0;
+  s_sync_completed = 0;
+  znet_update_ping_text();
   znet_refresh_local_rom();
   znet_set_status("IDLE");
   znet_update_lobby_display();
+}
+
+void ZNetScanLAN(void) {
+  uint32_t now;
+  if (ZNetState != ZNET_STATE_IDLE) {
+    znet_set_status("STOP ROOM TO SCAN LAN");
+    return;
+  }
+  if (!znet_transport_available()) {
+    znet_set_status("DOS: WATT-32 NOT LINKED");
+    return;
+  }
+  if (!znet_sock_open(0)) {
+    znet_set_status("SCAN SOCKET FAILED");
+    return;
+  }
+  now = znet_now_ms();
+  s_scanning = 1;
+  s_scan_start_ms = now;
+  s_scan_last_tx_ms = now;
+  znet_send_discover();
+  znet_set_status("SCANNING LAN...");
+}
+
+void ZNetSyncState(void) {
+  int i, has_peer = 0;
+  size_t comp_len;
+  uint32_t now;
+  if (!ZNetActive || ZNetState != ZNET_STATE_PLAYING) {
+    znet_set_status("START GAME TO SYNC");
+    return;
+  }
+  if (!ZNetIsHost) {
+    znet_set_status("ONLY HOST CAN SYNC");
+    return;
+  }
+  if (s_sync_mode != 0) return;
+
+  for (i = 1; i < ZNET_MAX_PLAYERS; i++) {
+    if (s_peers[i].connected) has_peer = 1;
+  }
+  if (!has_peer) {
+    znet_set_status("NO CLIENTS TO SYNC");
+    return;
+  }
+
+  s_sync_buf = (uint8_t *)malloc(ZNET_SYNC_MAX_BYTES);
+  if (!s_sync_buf) {
+    znet_set_status("SYNC OUT OF MEMORY");
+    return;
+  }
+  comp_len = zst_save_mem_compressed(s_sync_buf, ZNET_SYNC_MAX_BYTES);
+  if (comp_len == 0 || comp_len > ZNET_SYNC_MAX_BYTES) {
+    znet_sync_abort();
+    znet_set_status("SYNC SAVE FAILED");
+    return;
+  }
+
+  now = znet_now_ms();
+  s_sync_id++;
+  if (s_sync_id == 0) s_sync_id = 1;
+  s_sync_len = (uint32_t)comp_len;
+  s_sync_chunks = (uint16_t)((s_sync_len + ZNET_SYNC_CHUNK_SIZE - 1u) / ZNET_SYNC_CHUNK_SIZE);
+  s_sync_crc = znet_buf_hash(s_sync_buf, s_sync_len);
+  s_sync_start_ms = now;
+  s_sync_mode = 1;
+  for (i = 1; i < ZNET_MAX_PLAYERS; i++) {
+    s_peers[i].sync_next = 0;
+    s_peers[i].sync_done = 0;
+    s_peers[i].sync_last_tx_ms = 0;
+  }
+  znet_set_status("SYNCING STATE...");
+  znet_show_osd("SYNCING STATE...", 120);
+  znet_sync_tick();
+}
+
+void ZNetVoiceToggle(void) {
+  if (!NetVoiceOn) {
+    znet_mic_close();
+    znet_voice_reset_rx();
+  } else {
+    znet_mic_enumerate();
+    znet_voice_reset_rx();
+#if defined(__MSDOS__) && defined(WATT32) && !defined(ZNET_STANDALONE)
+    znet_voice_lock_dos_mem();
+#endif
+  }
+}
+
+void ZNetMicCycle(void) {
+#if defined(__WIN32__) && !defined(ZNET_STANDALONE)
+  if (!s_micEnumDone) znet_mic_enumerate();
+  if (s_micCount > 1) {
+    WinMicDev = (unsigned char)((WinMicDev + 1) % s_micCount);
+  } else {
+    WinMicDev = 0;
+  }
+  strcpy(ZNetMicText, s_micNames[WinMicDev]);
+  if (s_micOpen) {
+    znet_mic_close();
+    znet_mic_open();
+  }
+#endif
 }
 
 void ZNetDelayDec(void) { if (NetDelay > 0) NetDelay--; }
@@ -1539,11 +2449,30 @@ void ZNetPollGUI(void) {
   uint32_t now = znet_now_ms();
   uint32_t cur_crc = (romloadskip || !romdata) ? 0u : (uint32_t)CRC32;
   uint8_t cur_ok = (romloadskip || !romdata) ? 0u : 1u;
+#if defined(__WIN32__) && !defined(ZNET_STANDALONE)
+  if (!s_micEnumDone) znet_mic_enumerate();
+#endif
   if (cur_ok != s_local_rom_ok || cur_crc != s_local_crc ||
       (uint32_t)(now - s_last_gui_refresh_ms) >= ZNET_HEARTBEAT_MS) {
     s_last_gui_refresh_ms = now;
     znet_refresh_local_rom();
     znet_update_lobby_display();
+  }
+
+  if (ZNetState == ZNET_STATE_IDLE && s_scanning) {
+    znet_drain_packets();
+    if (s_scanning) {
+      if ((uint32_t)(now - s_scan_last_tx_ms) >= 400u) {
+        znet_send_discover();
+        s_scan_last_tx_ms = now;
+      }
+      if ((uint32_t)(now - s_scan_start_ms) >= 1500u) {
+        s_scanning = 0;
+        znet_sock_close();
+        znet_set_status("NO LAN ROOMS FOUND");
+      }
+    }
+    return;
   }
 
   if (ZNetState == ZNET_STATE_HOSTING || ZNetState == ZNET_STATE_CONNECTING) {
@@ -1569,6 +2498,11 @@ void ZNetPollGUI(void) {
       znet_send_lobby_broadcast();
       s_last_hb_ms = now;
     }
+    if ((uint32_t)(now - s_last_ping_ms) >= 1000u) {
+      znet_send_ping(now);
+      s_last_ping_ms = now;
+    }
+    znet_voice_poll_capture();
   }
 }
 
@@ -1581,7 +2515,13 @@ void ZNetTickGUI(void) {
     znet_send_4byte(ZNET_PKT_MENU, (uint8_t)(1u | (((int)ZNetLocalSlot + 1) << 1)), -1);
     s_last_hb_ms = now;
   }
+  if ((uint32_t)(now - s_last_ping_ms) >= 1000u) {
+    znet_send_ping(now);
+    s_last_ping_ms = now;
+  }
   znet_drain_packets();
+  znet_sync_tick();
+  znet_voice_poll_capture();
 }
 
 void ZNetProcessFrame(void) {
@@ -1592,10 +2532,31 @@ void ZNetProcessFrame(void) {
 
   if (!ZNetActive || ZNetState != ZNET_STATE_PLAYING) return;
 
+restart_frame:
+  s_sync_completed = 0;
+  /* Finish any active savestate sync cleanly at frame boundary */
+  if (s_sync_mode != 0) {
+    znet_reset_idle();
+    while (s_sync_mode != 0 && ZNetActive && !ZNetNeedReset) {
+      znet_drain_packets();
+      znet_sync_tick();
+      if (s_sync_mode != 0) znet_idle_wait();
+    }
+    if (!ZNetActive || ZNetNeedReset) return;
+    s_sync_completed = 0;
+  }
+
   if (s_local_in_menu) {
     s_local_in_menu = 0;
     znet_send_4byte(ZNET_PKT_MENU, (uint8_t)((((int)ZNetLocalSlot + 1) << 1)), -1);
   }
+
+  now = znet_now_ms();
+  if ((uint32_t)(now - s_last_ping_ms) >= 1000u) {
+    znet_send_ping(now);
+    s_last_ping_ms = now;
+  }
+  znet_voice_poll_capture();
 
   EMUPause = 0;
 
@@ -1635,6 +2596,7 @@ void ZNetProcessFrame(void) {
 
   znet_drain_packets();
   if (!ZNetActive || ZNetNeedReset) return;
+  if (s_sync_completed || s_sync_mode != 0) goto restart_frame;
 
   znet_reset_idle();
   while (!znet_all_frame_ready(s_frame)) {
@@ -1644,6 +2606,12 @@ void ZNetProcessFrame(void) {
 
     znet_idle_wait();
     znet_drain_packets();
+    if (s_sync_mode != 0) {
+      znet_sync_tick();
+      if (s_sync_completed) goto restart_frame;
+      continue;
+    }
+    if (s_sync_completed) goto restart_frame;
     if (!ZNetActive || ZNetNeedReset) return;
 
     now = znet_now_ms();
@@ -1693,3 +2661,4 @@ void ZNetProcessFrame(void) {
 
 unsigned int ZNetGetFrame(void) { return (unsigned int)s_frame; }
 unsigned char ZNetIsDesynced(void) { return s_desynced; }
+unsigned int ZNetGetPingMs(void) { return s_ping_valid ? (unsigned int)s_ping_ms : 0u; }
