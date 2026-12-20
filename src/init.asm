@@ -47,7 +47,7 @@ EXTSYM MoviePlay,MovieDumpRaw,AllowUDLR,device1,device2,processmouse1,SaveSecond
 EXTSYM processmouse2,cpalval,init65816,clearmem,SetupROM,ZCartName,initsnes,SSPause
 
 %ifdef __MSDOS__
-EXTSYM init18_2hz
+EXTSYM init18_2hz,ZNetStop
 %endif
 
 %ifndef NO_DEBUGGER
@@ -907,6 +907,9 @@ NEWSYM DosExit ; Terminate Program
   popad
 .noautostate
 %ifdef __MSDOS__
+  pushad
+  call ZNetStop
+  popad
   call init18_2hz
 %endif
   call zexit

@@ -493,6 +493,7 @@ NEWSYM GUI36hzcall
   ret
 
 %ifdef __MSDOS__
+EXTSYM ZNetDosMs
 NEWSYM GUIhandler8h
   cli
   push ds
@@ -500,6 +501,7 @@ NEWSYM GUIhandler8h
   mov ax,[cs:dssel]
   mov ds,ax
   call GUI36hzcall
+  add dword[ZNetDosMs],27
   xor byte[GUIt1ccSwap],1
   cmp byte[GUIt1ccSwap],0
   je .nocall

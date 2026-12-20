@@ -36,6 +36,7 @@ extern unsigned char ZNetPlayerCount;   /* 1..5 players in room */
 extern unsigned char ZNetNeedReset;     /* 1 when START or remote RESET triggers reset */
 extern unsigned char ZNetChatOpen;      /* 1 when in-game T chat bar is open */
 extern unsigned char ZNetLocalReady;    /* 1 when local player toggled READY */
+extern volatile unsigned int ZNetDosMs; /* Monotonic DOS ms tick (handler8h/GUIhandler8h) */
 
 extern char ZNetStatusText[36];
 extern char ZNetP1RomText[26];

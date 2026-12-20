@@ -115,6 +115,7 @@ unsigned char ZNetPlayerCount = 1;
 unsigned char ZNetNeedReset = 0;
 unsigned char ZNetChatOpen = 0;
 unsigned char ZNetLocalReady = 0;
+volatile unsigned int ZNetDosMs = 0;
 
 char ZNetStatusText[36] = "IDLE";
 char ZNetP1RomText[26] = "P1: NONE";
@@ -146,6 +147,8 @@ typedef struct {
   uint16_t port;
   uint32_t crc;
   uint32_t last_rx_ms;
+  uint32_t last_chk_frame;
+  uint32_t last_chk_val;
   char     rom[22];
 } znet_peer_t;
 
@@ -161,10 +164,9 @@ static uint8_t  s_in_redraw = 0;
 static uint8_t  s_local_in_menu = 0;
 static uint32_t s_last_tx_ms = 0;
 static uint32_t s_last_hb_ms = 0;
+static uint32_t s_last_gui_refresh_ms = 0;
 static uint32_t s_last_chk_frame = 0;
 static uint32_t s_last_chk_val = 0;
-static uint32_t s_remote_chk_frame = 0;
-static uint32_t s_remote_chk_val = 0;
 
 /* Local ROM cache */
 static uint8_t  s_local_rom_ok = 0;
@@ -217,6 +219,15 @@ static void znet_copy_safe(char *dst, size_t cap, const char *src) {
   if (cap == 0) return;
   while (src[i] && i + 1 < cap) {
     dst[i] = znet_safe_char(src[i]);
+    i++;
+  }
+  dst[i] = '\0';
+}
+
+static void znet_copy_bounded(char *dst, size_t max_chars, const char *src) {
+  size_t i = 0;
+  while (i < max_chars && src[i] != '\0') {
+    dst[i] = src[i];
     i++;
   }
   dst[i] = '\0';
@@ -412,25 +423,43 @@ static uint32_t znet_compute_checksum(void) {
 #include <windows.h>
 #include <winsock.h>
 
-static SOCKET s_sock = INVALID_SOCKET;
-static int    s_wsa_ok = 0;
+static SOCKET   s_sock = INVALID_SOCKET;
+static int      s_wsa_ok = 0;
+static uint32_t s_last_msg_ms = 0;
 
 static uint32_t znet_now_ms(void) { return (uint32_t)GetTickCount(); }
 
+static void znet_pump_rx(void) {}
+static void znet_reset_idle(void) {}
+
 static void znet_idle_wait(void) {
 #ifndef ZNET_STANDALONE
-  MSG msg;
-  while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
-    if (msg.message == WM_QUIT) {
-      ZNetStop();
-      PostQuitMessage((int)msg.wParam);
-      return;
+  uint32_t now = znet_now_ms();
+  if ((uint32_t)(now - s_last_msg_ms) >= 8u) {
+    MSG msg;
+    s_last_msg_ms = now;
+    while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
+      if (msg.message == WM_QUIT) {
+        ZNetStop();
+        PostQuitMessage((int)msg.wParam);
+        return;
+      }
+      TranslateMessage(&msg);
+      DispatchMessageA(&msg);
     }
-    TranslateMessage(&msg);
-    DispatchMessageA(&msg);
   }
 #endif
-  Sleep(1);
+  if (s_sock != INVALID_SOCKET) {
+    fd_set rfds;
+    struct timeval tv;
+    FD_ZERO(&rfds);
+    FD_SET(s_sock, &rfds);
+    tv.tv_sec = 0;
+    tv.tv_usec = 1000; /* Wake immediately on UDP arrival (max 1 ms wait) */
+    select((int)s_sock + 1, &rfds, NULL, NULL, &tv);
+  } else {
+    Sleep(1);
+  }
 }
 
 static int znet_transport_available(void) { return 1; }
@@ -447,10 +476,15 @@ static int znet_sock_init(void) {
 static int znet_sock_open(uint16_t bind_port) {
   struct sockaddr_in addr;
   u_long nonblock = 1;
+  int opt = 1;
+  int bufsize = 32768;
   if (!znet_sock_init()) return 0;
   if (s_sock != INVALID_SOCKET) { closesocket(s_sock); s_sock = INVALID_SOCKET; }
   s_sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
   if (s_sock == INVALID_SOCKET) return 0;
+  setsockopt(s_sock, SOL_SOCKET, SO_REUSEADDR, (const char *)&opt, sizeof(opt));
+  setsockopt(s_sock, SOL_SOCKET, SO_RCVBUF, (const char *)&bufsize, sizeof(bufsize));
+  setsockopt(s_sock, SOL_SOCKET, SO_SNDBUF, (const char *)&bufsize, sizeof(bufsize));
   memset(&addr, 0, sizeof(addr));
   addr.sin_family = AF_INET;
   addr.sin_addr.s_addr = htonl(INADDR_ANY);
@@ -505,19 +539,36 @@ static int znet_sock_recv(uint32_t *ip_out, uint16_t *port_out, uint8_t *buf, in
 #include <arpa/inet.h>
 #include <sys/ioctl.h>
 
-static int  s_sock = -1;
-static int  s_watt_ok = 0;
-static int  s_watt_tried = 0;
-static char s_init_err[36] = "";
-static uint8_t s_dos_prev[128];
+static int      s_sock = -1;
+static int      s_watt_ok = 0;
+static int      s_watt_tried = 0;
+static uint32_t s_idle_spins = 0;
+static char     s_init_err[36] = "";
+static uint8_t  s_dos_prev[128];
 
 static uint32_t znet_now_ms(void) {
-  unsigned long long div = CLOCKS_PER_SEC ? (unsigned long long)CLOCKS_PER_SEC : 1ULL;
-  return (uint32_t)(((unsigned long long)clock() * 1000ULL) / div);
+  uint32_t t = (uint32_t)ZNetDosMs;
+  if (t != 0u) return t;
+  {
+    unsigned long long div = CLOCKS_PER_SEC ? (unsigned long long)CLOCKS_PER_SEC : 1ULL;
+    return (uint32_t)(((unsigned long long)clock() * 1000ULL) / div);
+  }
+}
+
+static void znet_pump_rx(void) {
+  if (s_watt_ok) tcp_tick(NULL);
+}
+
+static void znet_reset_idle(void) {
+  s_idle_spins = 0;
 }
 
 static void znet_idle_wait(void) {
-  __dpmi_yield();
+  /* Avoid __dpmi_yield() stalling 1-15 ms on every wait iteration;
+   * yield periodically so Win95/98SE and DOSBox-X stay responsive in long waits. */
+  if ((++s_idle_spins & 127u) == 0u) {
+    __dpmi_yield();
+  }
 }
 
 static int znet_transport_available(void) { return 1; }
@@ -544,6 +595,8 @@ static int znet_sock_init(void) {
 static int znet_sock_open(uint16_t bind_port) {
   struct sockaddr_in addr;
   int nonblock = 1;
+  int opt = 1;
+  int bufsize = 32768;
   if (!znet_sock_init()) return 0;
   if (s_sock >= 0) { closesocket(s_sock); s_sock = -1; }
   s_sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -551,6 +604,9 @@ static int znet_sock_open(uint16_t bind_port) {
     znet_copy_safe(s_init_err, sizeof(s_init_err), "SOCKET OPEN FAILED");
     return 0;
   }
+  setsockopt(s_sock, SOL_SOCKET, SO_REUSEADDR, (const char *)&opt, sizeof(opt));
+  setsockopt(s_sock, SOL_SOCKET, SO_RCVBUF, (const char *)&bufsize, sizeof(bufsize));
+  setsockopt(s_sock, SOL_SOCKET, SO_SNDBUF, (const char *)&bufsize, sizeof(bufsize));
   memset(&addr, 0, sizeof(addr));
   addr.sin_family = AF_INET;
   addr.sin_addr.s_addr = htonl(INADDR_ANY);
@@ -587,9 +643,12 @@ static int znet_sock_send(uint32_t ip_net, uint16_t port_host, const uint8_t *bu
 static int znet_sock_recv(uint32_t *ip_out, uint16_t *port_out, uint8_t *buf, int max_len) {
   struct sockaddr_in from;
   int fromlen = sizeof(from);
+  u_long avail = 0;
   int n;
   if (s_sock < 0) return 0;
-  /* Watt-32 udp_receive() already calls tcp_tick(sk) and WATT_YIELD(). */
+  /* Check FIONREAD first so empty polls never enter Watt-32 recvfrom(),
+   * which unconditionally calls tcp_tick() + os_yield() (__dpmi_yield()). */
+  if (ioctlsocket(s_sock, FIONREAD, &avail) != 0 || avail == 0) return 0;
   n = recvfrom(s_sock, (char *)buf, max_len, 0, (struct sockaddr *)&from, &fromlen);
   if (n <= 0) return 0;
   if (ip_out) *ip_out = (uint32_t)from.sin_addr.s_addr;
@@ -654,6 +713,8 @@ static char s_init_err[36] = "";
 static uint32_t znet_now_ms(void) {
   return (uint32_t)((clock() * 1000UL) / (CLOCKS_PER_SEC ? CLOCKS_PER_SEC : 1));
 }
+static void znet_pump_rx(void) {}
+static void znet_reset_idle(void) {}
 static void znet_idle_wait(void) {}
 static int znet_transport_available(void) { return 0; }
 static int znet_sock_open(uint16_t bind_port) { (void)bind_port; return 0; }
@@ -713,8 +774,7 @@ static void znet_send_lobby_broadcast(void) {
   pkt[9] = znet_compute_active_mask();
   pkt[10] = znet_compute_ready_mask();
   pkt[11] = NetDelay;
-  strncpy((char *)(pkt + 12), s_local_rom, 21);
-  pkt[33] = '\0';
+  znet_copy_bounded((char *)(pkt + 12), 21, s_local_rom);
   znet_broadcast(pkt, ZNET_LOBBY_LEN, -1);
 }
 
@@ -736,8 +796,7 @@ static void znet_send_chat_pkt(int sender_slot_1based, const char *text, int ski
   wr16(pkt + 0, ZNET_MAGIC);
   pkt[2] = ZNET_PKT_CHAT;
   pkt[3] = (uint8_t)sender_slot_1based;
-  strncpy((char *)(pkt + 4), text, 34);
-  pkt[38] = '\0';
+  znet_copy_bounded((char *)(pkt + 4), 34, text);
   znet_broadcast(pkt, ZNET_CHAT_LEN, skip_slot);
 }
 
@@ -823,10 +882,12 @@ static void znet_reset_rings(void) {
   s_desynced = 0;
   s_last_chk_frame = 0;
   s_last_chk_val = 0;
-  s_remote_chk_frame = 0;
-  s_remote_chk_val = 0;
   s_local_in_menu = 0;
   s_last_hb_ms = 0;
+  for (i = 0; i < ZNET_MAX_PLAYERS; i++) {
+    s_peers[i].last_chk_frame = 0;
+    s_peers[i].last_chk_val = 0;
+  }
 
   for (i = 0; i < (uint32_t)s_delay; i++) {
     znet_frame_t *sl = &s_ring[i & ZNET_RING_MASK];
@@ -964,6 +1025,7 @@ static void znet_drain_packets(void) {
   uint32_t now = znet_now_ms();
   int n;
 
+  znet_pump_rx();
   while ((n = znet_sock_recv(&src_ip, &src_port, buf, (int)sizeof(buf))) >= 4) {
     uint8_t type;
     int slot;
@@ -1154,9 +1216,9 @@ static void znet_drain_packets(void) {
           znet_store_pad(f - (uint32_t)k, slot, rd16(buf + 8 + k * 2), 0, 0);
       }
       if (flags & 1u) {
-        s_remote_chk_frame = f;
-        s_remote_chk_val = chk;
-        if (s_last_chk_frame == f) znet_check_desync(s_last_chk_val, s_remote_chk_val);
+        s_peers[slot].last_chk_frame = f;
+        s_peers[slot].last_chk_val = chk;
+        if (s_last_chk_frame == f) znet_check_desync(s_last_chk_val, chk);
       }
       continue;
     }
@@ -1187,9 +1249,9 @@ static void znet_drain_packets(void) {
         }
       }
       if (flags & 1u) {
-        s_remote_chk_frame = f;
-        s_remote_chk_val = chk;
-        if (s_last_chk_frame == f) znet_check_desync(s_last_chk_val, s_remote_chk_val);
+        s_peers[0].last_chk_frame = f;
+        s_peers[0].last_chk_val = chk;
+        if (s_last_chk_frame == f) znet_check_desync(s_last_chk_val, chk);
       }
       continue;
     }
@@ -1451,8 +1513,14 @@ void ZNetColdReset(void) {
 
 void ZNetPollGUI(void) {
   uint32_t now = znet_now_ms();
-  znet_refresh_local_rom();
-  znet_update_lobby_display();
+  uint32_t cur_crc = (romloadskip || !romdata) ? 0u : (uint32_t)CRC32;
+  uint8_t cur_ok = (romloadskip || !romdata) ? 0u : 1u;
+  if (cur_ok != s_local_rom_ok || cur_crc != s_local_crc ||
+      (uint32_t)(now - s_last_gui_refresh_ms) >= ZNET_HEARTBEAT_MS) {
+    s_last_gui_refresh_ms = now;
+    znet_refresh_local_rom();
+    znet_update_lobby_display();
+  }
 
   if (ZNetState == ZNET_STATE_HOSTING || ZNetState == ZNET_STATE_CONNECTING) {
     znet_drain_packets();
@@ -1525,11 +1593,16 @@ void ZNetProcessFrame(void) {
 
   if (send_frame > 0 && (send_frame % ZNET_CHECKSUM_INT) == 0) {
     uint32_t chk = znet_compute_checksum();
+    int i;
     sl->has_chk = 1;
     sl->chk = chk;
     s_last_chk_frame = send_frame;
     s_last_chk_val = chk;
-    if (s_remote_chk_frame == send_frame) znet_check_desync(s_last_chk_val, s_remote_chk_val);
+    for (i = 0; i < ZNET_MAX_PLAYERS; i++) {
+      if (s_peers[i].connected && s_peers[i].last_chk_frame == send_frame) {
+        znet_check_desync(s_last_chk_val, s_peers[i].last_chk_val);
+      }
+    }
   }
 
   if (ZNetIsHost) znet_send_host_input5(send_frame);
@@ -1539,6 +1612,7 @@ void ZNetProcessFrame(void) {
   znet_drain_packets();
   if (!ZNetActive || ZNetNeedReset) return;
 
+  znet_reset_idle();
   while (!znet_all_frame_ready(s_frame)) {
     int in_menu = znet_any_peer_in_menu();
     uint32_t limit = in_menu ? ZNET_MENU_TIMEOUT_MS : ZNET_TIMEOUT_MS;
@@ -1552,8 +1626,14 @@ void ZNetProcessFrame(void) {
     if (in_menu) {
       MessageOn = 120;
     } else if ((uint32_t)(now - s_last_tx_ms) >= ZNET_RESEND_MS) {
-      if (ZNetIsHost) znet_send_host_input5(send_frame);
-      else            znet_send_client_input(send_frame);
+      if (ZNetIsHost) {
+        znet_send_host_input5(send_frame);
+        /* For delay >= 3, send_frame's 3-frame window doesn't cover s_frame! */
+        if (s_delay >= 3) znet_send_host_input5(s_frame + 2u);
+      } else {
+        znet_send_client_input(send_frame);
+        if (s_delay >= 3) znet_send_client_input(s_frame + 2u);
+      }
       s_last_tx_ms = now;
     }
 
@@ -1571,8 +1651,10 @@ void ZNetProcessFrame(void) {
     }
   }
 
-  /* Host broadcasts final complete frame bundle so late clients never stall */
-  if (ZNetIsHost) {
+  /* In 3-5 player games, Host broadcasts the completed s_frame bundle so all
+   * clients receive every other client's pad. In 2-player games P2 already got
+   * P1's pad from the initial send (cuts Host UDP traffic in half). */
+  if (ZNetIsHost && ZNetPlayerCount >= 3) {
     znet_send_host_input5(s_frame);
   }
 

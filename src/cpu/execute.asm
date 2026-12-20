@@ -44,7 +44,7 @@ EXTSYM SPC700read,SPC700write,numspcvblleft,spc700idle,SA1IRQExec,ForceNewGfxOff
 EXTSYM LethEnData,GUIQuit,IRAM,SA1Ptr,SA1BWPtr,outofmemfix
 EXTSYM yesoutofmemory,ProcessMovies,MovieStop,ppustatus,C4VBlank
 EXTSYM ReturnFromSPCStall,scanlines,MainLoop,MoviePassWaiting,MovieDumpRaw
-EXTSYM ZNetActive,ZNetProcessFrame,ZNetChatOpen,ZNetOpenInGameChat,KeyQuickChat
+EXTSYM ZNetActive,ZNetProcessFrame,ZNetChatOpen,ZNetOpenInGameChat,KeyQuickChat,ZNetDosMs
 EXTSYM ZNetNeedReset,ZNetBeginRemoteReset,ZNetEndRemoteReset,ZNetColdReset
 EXTSYM NumberOfOpcodes,SfxCLSR,SfxSCMR,SfxPOR,sfx128lineloc,sfx160lineloc
 EXTSYM sfx192lineloc,sfxobjlineloc,sfxclineloc,PLOTJmpa,PLOTJmpb,FxTable
@@ -594,6 +594,13 @@ NEWSYM handler8hseg
     mov ds,ax
     mov es,ax
     call Game60hzcall
+    cmp byte[romispal],0
+    jne .znetpal
+    add dword[ZNetDosMs],17
+    jmp .znetmsdone
+.znetpal
+    add dword[ZNetDosMs],20
+.znetmsdone
     mov eax,[timercount]
     sub dword[timeradj],eax
     jnc .noupd
