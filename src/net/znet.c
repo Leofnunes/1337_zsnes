@@ -72,6 +72,7 @@ extern void copyvid(void);
 extern char *Msgptr;
 extern unsigned int MessageOn;
 extern unsigned char EMUPause;
+extern unsigned char pressed[];
 #ifdef __WIN32__
 extern int CurKeyPos;
 extern int CurKeyReadPos;
@@ -96,6 +97,7 @@ static unsigned char GUIReset = 0;
 static char *Msgptr = NULL;
 static unsigned int MessageOn = 0;
 static unsigned char EMUPause = 0;
+static unsigned char pressed[512];
 char NetIP[16] = "127.0.0.1";
 char NetPort[6] = "7845";
 unsigned char NetDelay = 2;
@@ -1059,6 +1061,7 @@ static void znet_poll_ingame_chat(void) {
     if (ch == 27) { /* ESC: cancel */
       ZNetChatOpen = 0;
       ZNetChatInput[0] = '\0';
+      pressed[1] = 2;
       return;
     }
     if (ch == 13) { /* ENTER: send */

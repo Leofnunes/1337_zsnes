@@ -402,8 +402,6 @@ reexecuteb2:
     jmp continueprog
 .nomoviepasswaiting
 
-    cmp byte[ZNetChatOpen],1
-    je near .nokeys_chat_skip
     ; clear all keys
     call Check_Key
     cmp al,0
@@ -496,21 +494,6 @@ reexecuteb2:
     mov byte[ReturnFromSPCStall],0
     jmp continueprog
 .noreset
-    cmp byte[ZNetActive],0
-    je .nochatkey
-    cmp byte[ZNetChatOpen],0
-    jne .nochatkey
-    mov eax,[KeyQuickChat]
-    or eax,eax
-    jz .nochatkey
-    test byte[pressed+eax],1
-    jz .nochatkey
-    mov byte[pressed+eax],2
-    pushad
-    call ZNetOpenInGameChat
-    popad
-.nochatkey
-.nokeys_chat_skip
     cmp byte[guioff],1
     je near endprog
     mov eax,[KeyQuickExit]
@@ -1255,6 +1238,21 @@ NEWSYM cpuover
     xor byte[INCRFrame],1
     mov byte[pressed+eax],2
 .noincrframekey
+    cmp byte[ZNetChatOpen],1
+    je near .returntoloop
+    cmp byte[ZNetActive],0
+    je .nochatopen
+    mov eax,[KeyQuickChat]
+    or eax,eax
+    jz .nochatopen
+    test byte[pressed+eax],01h
+    jz .nochatopen
+    mov byte[pressed+eax],2
+    pushad
+    call ZNetOpenInGameChat
+    popad
+    jmp .returntoloop
+.nochatopen
     test byte[pressed+1],01h
     jnz near exitloop
     test byte[pressed+59],01h
