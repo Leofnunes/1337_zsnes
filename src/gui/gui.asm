@@ -123,11 +123,12 @@ EXTSYM GUIcurrentdircursloc,GetLoadData,ZRomPath,SaveSecondState,ClockBox,Displa
 EXTSYM GUIJT_currentviewloc,GUIJT_currentcursloc,GUIJT_entries,ScreenShotFormat
 EXTSYM GUIJT_offset,GUIJT_viewable,GUIGenericJumpTo,SSAutoFire,SSPause
 EXTSYM ZNetActive,ZNetState,ZNetIsHost,ZNetNeedReset,ZNetStatusText
-EXTSYM ZNetP1RomText,ZNetP2RomText,ZNetMatchText
+EXTSYM ZNetP1RomText,ZNetPlayersText,ZNetMatchText
 EXTSYM ZNetChatLine0,ZNetChatLine1,ZNetChatLine2,ZNetChatInput
 EXTSYM NetIP,NetPort,NetDelay,ZNetHost,ZNetJoin,ZNetStop
 EXTSYM ZNetDelayDec,ZNetDelayInc,ZNetPollGUI,ZNetTickGUI,ZNetColdReset
-EXTSYM ZNetToggleReady,ZNetStartGame,ZNetSendChatFromGUI
+EXTSYM ZNetToggleReady,ZNetStartGame,ZNetSendChatFromGUI,ZNetNotifyReset
+EXTSYM ZNetBeginRemoteReset,ZNetEndRemoteReset
 
 %ifdef __UNIXSDL__
 EXTSYM numlockptr

@@ -3442,9 +3442,13 @@ DisplayNetOptns:
   jne .no_net_reset
   mov byte[ZNetNeedReset],0
   pushad
+  call ZNetBeginRemoteReset
   call ZNetColdReset
   popad
   call GUIDoReset
+  pushad
+  call ZNetEndRemoteReset
+  popad
   ret
 .no_net_reset
   GUIDrawWindowBox 8,GUINetDisp
@@ -3483,7 +3487,7 @@ DisplayNetOptns:
   ; Status + ROM lobby info
   GUIDisplayText 8,54,59,ZNetStatusText
   GUIDisplayText 8,8,71,ZNetP1RomText
-  GUIDisplayText 8,8,81,ZNetP2RomText
+  GUIDisplayText 8,8,81,ZNetPlayersText
   GUIDisplayText 8,8,92,ZNetMatchText
 
   ; Chat log (3 lines)

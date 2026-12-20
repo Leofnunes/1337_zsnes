@@ -45,6 +45,7 @@ EXTSYM LethEnData,GUIQuit,IRAM,SA1Ptr,SA1BWPtr,outofmemfix
 EXTSYM yesoutofmemory,ProcessMovies,MovieStop,ppustatus,C4VBlank
 EXTSYM ReturnFromSPCStall,scanlines,MainLoop,MoviePassWaiting,MovieDumpRaw
 EXTSYM ZNetActive,ZNetProcessFrame,ZNetChatOpen,ZNetOpenInGameChat,KeyQuickChat
+EXTSYM ZNetNeedReset,ZNetBeginRemoteReset,ZNetEndRemoteReset,ZNetColdReset
 EXTSYM NumberOfOpcodes,SfxCLSR,SfxSCMR,SfxPOR,sfx128lineloc,sfx160lineloc
 EXTSYM sfx192lineloc,sfxobjlineloc,sfxclineloc,PLOTJmpa,PLOTJmpb,FxTable
 EXTSYM FxTableb,FxTablec,FxTabled,SfxPBR,SCBRrel,SfxSCBR,SfxCOLR,SFXCounter
@@ -401,6 +402,8 @@ reexecuteb2:
     jmp continueprog
 .nomoviepasswaiting
 
+    cmp byte[ZNetChatOpen],1
+    je near .nokeys_chat_skip
     ; clear all keys
     call Check_Key
     cmp al,0
@@ -507,6 +510,7 @@ reexecuteb2:
     call ZNetOpenInGameChat
     popad
 .nochatkey
+.nokeys_chat_skip
     cmp byte[guioff],1
     je near endprog
     mov eax,[KeyQuickExit]
@@ -1374,11 +1378,18 @@ NEWSYM cpuover
     cmp byte[ZNetActive],0
     je .nonetplay
     pushad
-    push JoyBOrig
-    push JoyAOrig
     call ZNetProcessFrame
-    add esp,8
     popad
+    cmp byte[ZNetNeedReset],1
+    jne .nonetplay
+    mov byte[ZNetNeedReset],0
+    pushad
+    call ZNetBeginRemoteReset
+    call ZNetColdReset
+    call GUIDoReset
+    call ZNetEndRemoteReset
+    popad
+    jmp near continueprog
 .nonetplay
 
     cmp byte[device2],3
@@ -2141,11 +2152,18 @@ NEWSYM execsingle
     cmp byte[ZNetActive],0
     je .nonetplay2
     pushad
-    push JoyBOrig
-    push JoyAOrig
     call ZNetProcessFrame
-    add esp,8
     popad
+    cmp byte[ZNetNeedReset],1
+    jne .nonetplay2
+    mov byte[ZNetNeedReset],0
+    pushad
+    call ZNetBeginRemoteReset
+    call ZNetColdReset
+    call GUIDoReset
+    call ZNetEndRemoteReset
+    popad
+    jmp near continueprog
 .nonetplay2
 
     test byte[INTEnab],1

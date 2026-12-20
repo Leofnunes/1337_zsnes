@@ -1,7 +1,7 @@
 /*
 Copyright (C) 1997-2007 ZSNES Team / 1337_zsnes Contributors
 
-Lightweight, portable UDP lockstep netplay + lobby + chat for ZSNES.
+Lightweight, portable 5-player UDP star-topology lockstep netplay + lobby + chat.
 - Win32 backend: Winsock 1.1/2.0 (wsock32.lib) — Win95/98SE through Win11
 - DOS backend: stubbed transport interface ready for Watt-32 packet drivers
 */
@@ -14,35 +14,40 @@ Lightweight, portable UDP lockstep netplay + lobby + chat for ZSNES.
 /* ============================================================================
  * Protocol constants & wire format (explicit little-endian, packed by hand)
  * ============================================================================ */
-#define ZNET_MAGIC         0x5A37u  /* 'Z7' */
-#define ZNET_PROTO_VER     2
-#define ZNET_RING_SIZE     32
-#define ZNET_RING_MASK     (ZNET_RING_SIZE - 1)
-#define ZNET_MAX_DELAY     8
-#define ZNET_DEFAULT_PORT  7845
-#define ZNET_TIMEOUT_MS    10000u
-#define ZNET_RESEND_MS     16u
-#define ZNET_HEARTBEAT_MS  250u
-#define ZNET_CHECKSUM_INT  60u
+#define ZNET_MAGIC            0x5A37u  /* 'Z7' */
+#define ZNET_PROTO_VER        3
+#define ZNET_RING_SIZE        32
+#define ZNET_RING_MASK        (ZNET_RING_SIZE - 1)
+#define ZNET_MAX_DELAY        8
+#define ZNET_DEFAULT_PORT     7845
+#define ZNET_TIMEOUT_MS       15000u   /* 15s during active gameplay */
+#define ZNET_MENU_TIMEOUT_MS  300000u  /* 5 min while peer is known to be in menu */
+#define ZNET_RESEND_MS        16u
+#define ZNET_HEARTBEAT_MS     250u
+#define ZNET_CHECKSUM_INT     60u
 
-#define ZNET_PKT_HELLO     1
-#define ZNET_PKT_ACCEPT    2
-#define ZNET_PKT_REJECT    3
-#define ZNET_PKT_INPUT     4
-#define ZNET_PKT_BYE       5
-#define ZNET_PKT_MENU      6
-#define ZNET_PKT_LOBBY     7
-#define ZNET_PKT_START     8
-#define ZNET_PKT_CHAT      9
+#define ZNET_PKT_HELLO        1
+#define ZNET_PKT_ACCEPT       2
+#define ZNET_PKT_REJECT       3
+#define ZNET_PKT_INPUT        4   /* Client -> Host (18 bytes) */
+#define ZNET_PKT_BYE          5
+#define ZNET_PKT_MENU         6   /* Menu open/close heartbeat (4 bytes) */
+#define ZNET_PKT_LOBBY        7   /* Lobby state sync (40 bytes) */
+#define ZNET_PKT_START        8   /* Host -> Clients start game (12 bytes) */
+#define ZNET_PKT_CHAT         9   /* Chat message (40 bytes) */
+#define ZNET_PKT_RESET        10  /* Synchronized reset (4 bytes) */
+#define ZNET_PKT_INPUT5       11  /* Host -> Clients all 5 pads x 3 frames (42 bytes) */
 
-#define ZNET_REJ_VERSION   2
+#define ZNET_REJ_VERSION      2
+#define ZNET_REJ_FULL         4
 
-#define ZNET_HELLO_LEN     16
-#define ZNET_INPUT_LEN     18
-#define ZNET_BYE_LEN       4
-#define ZNET_LOBBY_LEN     36
-#define ZNET_START_LEN     12
-#define ZNET_CHAT_LEN      40
+#define ZNET_HELLO_LEN        16
+#define ZNET_INPUT_LEN        18
+#define ZNET_INPUT5_LEN       45
+#define ZNET_BYE_LEN          4
+#define ZNET_LOBBY_LEN        40
+#define ZNET_START_LEN        12
+#define ZNET_CHAT_LEN         40
 
 /* ============================================================================
  * ZSNES externs (skipped in standalone unit tests)
@@ -59,6 +64,8 @@ extern unsigned char *vram;
 extern unsigned char DSPMem[256];
 extern unsigned int JoyAOrig, JoyBOrig, JoyCOrig, JoyDOrig, JoyEOrig;
 extern unsigned int JoyANow, JoyBNow, JoyCNow, JoyDNow, JoyENow;
+extern unsigned char MultiTap;
+extern unsigned char SFXEnable;
 extern unsigned char GUIReset;
 extern void clearSPCRAM(void);
 extern void copyvid(void);
@@ -81,8 +88,10 @@ static unsigned char wramdataa[65536];
 static unsigned char ram7fa[65536];
 static unsigned char *vram = NULL;
 static unsigned char DSPMem[256];
-static unsigned int JoyAOrig, JoyBOrig, JoyCOrig, JoyDOrig, JoyEOrig;
-static unsigned int JoyANow, JoyBNow, JoyCNow, JoyDNow, JoyENow;
+unsigned int JoyAOrig = 0, JoyBOrig = 0, JoyCOrig = 0, JoyDOrig = 0, JoyEOrig = 0;
+static unsigned int JoyANow = 0, JoyBNow = 0, JoyCNow = 0, JoyDNow = 0, JoyENow = 0;
+static unsigned char MultiTap = 0;
+static unsigned char SFXEnable = 0;
 static unsigned char GUIReset = 0;
 static char *Msgptr = NULL;
 static unsigned int MessageOn = 0;
@@ -99,82 +108,87 @@ static void copyvid(void) {}
 unsigned char ZNetActive = 0;
 unsigned char ZNetState = ZNET_STATE_IDLE;
 unsigned char ZNetIsHost = 0;
+unsigned char ZNetLocalSlot = 0;
+unsigned char ZNetPlayerCount = 1;
 unsigned char ZNetNeedReset = 0;
 unsigned char ZNetChatOpen = 0;
 unsigned char ZNetLocalReady = 0;
-unsigned char ZNetPeerReady = 0;
 
 char ZNetStatusText[36] = "IDLE";
 char ZNetP1RomText[26] = "P1: NONE";
-char ZNetP2RomText[26] = "P2: NONE";
-char ZNetMatchText[32] = "LOAD SAME ROM TO START";
+char ZNetPlayersText[28] = "PLAYERS: 1/5";
+char ZNetMatchText[32] = "HOST OR JOIN A ROOM";
 char ZNetChatLine0[44] = "";
 char ZNetChatLine1[44] = "";
 char ZNetChatLine2[44] = "";
 char ZNetChatInput[36] = "";
 
-/* Internal session state */
+/* Per-player ring slot */
 typedef struct {
   uint32_t frame;
-  uint16_t pad;
-  uint8_t  valid;
+  uint16_t pads[ZNET_MAX_PLAYERS];
+  uint8_t  valid_mask;  /* bit p = 1 when player p's pad is present */
   uint8_t  has_chk;
   uint32_t chk;
-} znet_slot_t;
+} znet_frame_t;
 
-static znet_slot_t s_local_ring[ZNET_RING_SIZE];
-static znet_slot_t s_remote_ring[ZNET_RING_SIZE];
+/* Remote peer info (Host uses slots 1..4; Client uses slot 0 for Host) */
+typedef struct {
+  uint8_t  connected;
+  uint8_t  rom_ok;
+  uint8_t  pal;
+  uint8_t  ready;
+  uint8_t  in_menu;
+  uint8_t  delay;
+  uint32_t ip;
+  uint16_t port;
+  uint32_t crc;
+  uint32_t last_rx_ms;
+  char     rom[22];
+} znet_peer_t;
+
+static znet_frame_t s_ring[ZNET_RING_SIZE];
+static znet_peer_t  s_peers[ZNET_MAX_PLAYERS]; /* Host: 1..4 active; Client: 0=host, 1..4=mirror */
+
 static uint32_t s_frame = 0;
 static uint8_t  s_delay = 2;
 static uint8_t  s_desynced = 0;
-static uint32_t s_peer_ip = 0;
-static uint16_t s_peer_port = 0;
-static uint32_t s_last_rx_ms = 0;
+static uint8_t  s_active_mask = 1;     /* bit p = 1 if player p participates */
+static uint8_t  s_in_remote_reset = 0;
+static uint8_t  s_in_redraw = 0;
+static uint8_t  s_local_in_menu = 0;
 static uint32_t s_last_tx_ms = 0;
 static uint32_t s_last_hb_ms = 0;
-static uint8_t  s_local_in_menu = 0;
-static uint8_t  s_peer_in_menu = 0;
-static uint8_t  s_have_peer = 0;
-static uint8_t  s_in_redraw = 0;
-
 static uint32_t s_last_chk_frame = 0;
 static uint32_t s_last_chk_val = 0;
 static uint32_t s_remote_chk_frame = 0;
 static uint32_t s_remote_chk_val = 0;
 
-/* Lobby info cache */
+/* Local ROM cache */
 static uint8_t  s_local_rom_ok = 0;
 static uint8_t  s_local_pal = 0;
 static uint32_t s_local_crc = 0;
-static char     s_local_rom[22];
-
-static uint8_t  s_peer_rom_ok = 0;
-static uint8_t  s_peer_pal = 0;
-static uint32_t s_peer_crc = 0;
-static char     s_peer_rom[22];
+static char     s_local_rom[22] = "NONE";
 
 static char     s_osd_buf[44];
 static char     s_chat_osd[44];
 
 /* ============================================================================
- * Helpers: serialization, font-safe sanitization, ROM name, chat log
+ * Helpers: serialization, font-safe text, ROM name, chat log
  * ============================================================================ */
 static void wr16(uint8_t *p, uint16_t v) {
   p[0] = (uint8_t)(v & 0xFFu);
   p[1] = (uint8_t)((v >> 8) & 0xFFu);
 }
-
 static void wr32(uint8_t *p, uint32_t v) {
   p[0] = (uint8_t)(v & 0xFFu);
   p[1] = (uint8_t)((v >> 8) & 0xFFu);
   p[2] = (uint8_t)((v >> 16) & 0xFFu);
   p[3] = (uint8_t)((v >> 24) & 0xFFu);
 }
-
 static uint16_t rd16(const uint8_t *p) {
   return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
 }
-
 static uint32_t rd32(const uint8_t *p) {
   return (uint32_t)p[0]
        | ((uint32_t)p[1] << 8)
@@ -182,7 +196,6 @@ static uint32_t rd32(const uint8_t *p) {
        | ((uint32_t)p[3] << 24);
 }
 
-/* ZSNES 8x8 OSD font only has glyphs for space, 0-9, A-Z, - . / : & [ ] < > _ */
 static char znet_safe_char(char c) {
   if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
   if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) return c;
@@ -227,15 +240,16 @@ static void znet_redraw_osd(void) {
 #endif
 }
 
-static void znet_push_chat(int sender, const char *text) {
+static void znet_push_chat(int sender_slot, const char *text) {
   char line[44];
   char clean[36];
   znet_copy_safe(clean, sizeof(clean), text);
-  if (clean[0] == '\0') return;
+  if (!clean[0]) return;
 
-  if (sender == 1) snprintf(line, sizeof(line), "P1: %s", clean);
-  else if (sender == 2) snprintf(line, sizeof(line), "P2: %s", clean);
-  else snprintf(line, sizeof(line), "%s", clean);
+  if (sender_slot >= 1 && sender_slot <= ZNET_MAX_PLAYERS)
+    snprintf(line, sizeof(line), "P%d: %s", sender_slot, clean);
+  else
+    snprintf(line, sizeof(line), "%s", clean);
 
   strncpy(ZNetChatLine0, ZNetChatLine1, sizeof(ZNetChatLine0) - 1);
   ZNetChatLine0[sizeof(ZNetChatLine0) - 1] = '\0';
@@ -244,7 +258,7 @@ static void znet_push_chat(int sender, const char *text) {
   strncpy(ZNetChatLine2, line, sizeof(ZNetChatLine2) - 1);
   ZNetChatLine2[sizeof(ZNetChatLine2) - 1] = '\0';
 
-  if (ZNetState == ZNET_STATE_PLAYING) {
+  if (ZNetState == ZNET_STATE_PLAYING && !ZNetChatOpen) {
     znet_show_osd(line, 240);
   }
 }
@@ -269,43 +283,104 @@ static void znet_refresh_local_rom(void) {
     if (c != ' ') last = i;
   }
   s_local_rom[last + 1] = '\0';
-  if (s_local_rom[0] == '\0') strcpy(s_local_rom, "LOADED ROM");
+  if (!s_local_rom[0]) strcpy(s_local_rom, "LOADED ROM");
+}
+
+static uint8_t znet_compute_active_mask(void) {
+  uint8_t mask = 1u; /* P1 (host) always active */
+  int i;
+  for (i = 1; i < ZNET_MAX_PLAYERS; i++) {
+    if (s_peers[i].connected) mask |= (uint8_t)(1u << i);
+  }
+  return mask;
+}
+
+static int znet_count_bits(uint8_t m) {
+  int i, c = 0;
+  for (i = 0; i < ZNET_MAX_PLAYERS; i++) if (m & (1u << i)) c++;
+  return c;
+}
+
+static uint8_t znet_compute_ready_mask(void) {
+  uint8_t m = 0;
+  int i;
+  for (i = 0; i < ZNET_MAX_PLAYERS; i++) {
+    if (i == (int)ZNetLocalSlot) {
+      if (ZNetLocalReady) m |= (uint8_t)(1u << i);
+    } else if (s_peers[i].connected && s_peers[i].ready) {
+      m |= (uint8_t)(1u << i);
+    }
+  }
+  return m;
 }
 
 static void znet_update_lobby_display(void) {
-  const char *p1r = ZNetIsHost ? s_local_rom : (s_have_peer ? s_peer_rom : "WAIT");
-  const char *p2r = ZNetIsHost ? (s_have_peer ? s_peer_rom : "WAIT") : s_local_rom;
-  int p1ok = ZNetIsHost ? s_local_rom_ok : s_peer_rom_ok;
-  int p2ok = ZNetIsHost ? s_peer_rom_ok : s_local_rom_ok;
-  uint32_t p1crc = ZNetIsHost ? s_local_crc : s_peer_crc;
-  uint32_t p2crc = ZNetIsHost ? s_peer_crc : s_local_crc;
-  int p1pal = ZNetIsHost ? s_local_pal : s_peer_pal;
-  int p2pal = ZNetIsHost ? s_peer_pal : s_local_pal;
-  int p2rdy = ZNetIsHost ? ZNetPeerReady : ZNetLocalReady;
+  const char *p1r = ZNetIsHost ? s_local_rom : (s_peers[0].connected ? s_peers[0].rom : "NONE");
+  int p1ok = ZNetIsHost ? s_local_rom_ok : s_peers[0].rom_ok;
+  uint32_t p1crc = ZNetIsHost ? s_local_crc : s_peers[0].crc;
+  int p1pal = ZNetIsHost ? s_local_pal : s_peers[0].pal;
+  uint8_t amask = znet_compute_active_mask();
+  uint8_t rmask = znet_compute_ready_mask();
+  int count = znet_count_bits(amask);
+  int i, mismatch = 0, unready = 0, missing_rom = !p1ok;
+  char rstr[20];
+  int pos = 0;
 
   if (ZNetState == ZNET_STATE_IDLE) {
+    ZNetPlayerCount = 1;
     snprintf(ZNetP1RomText, sizeof(ZNetP1RomText), "P1: %s", s_local_rom);
-    snprintf(ZNetP2RomText, sizeof(ZNetP2RomText), "P2: NONE");
+    strcpy(ZNetPlayersText, "PLAYERS: 1/5");
     strcpy(ZNetMatchText, "HOST OR JOIN A ROOM");
     return;
   }
 
-  snprintf(ZNetP1RomText, sizeof(ZNetP1RomText), "P1: %.21s", p1r);
-  snprintf(ZNetP2RomText, sizeof(ZNetP2RomText), "P2: %.21s", p2r);
-
-  if (!s_have_peer) {
-    strcpy(ZNetMatchText, "WAITING FOR PLAYER 2");
-  } else if (!p1ok || !p2ok) {
-    strcpy(ZNetMatchText, "BOTH MUST LOAD A ROM");
-  } else if (p1crc != p2crc) {
-    strcpy(ZNetMatchText, "ROM MISMATCH - PICK SAME");
-  } else if (p1pal != p2pal) {
-    strcpy(ZNetMatchText, "REGION MISMATCH");
-  } else if (!p2rdy) {
-    strcpy(ZNetMatchText, "ROM OK - P2 NOT READY");
-  } else {
-    strcpy(ZNetMatchText, "ROM OK - P2 READY");
+  if (!ZNetIsHost) {
+    /* On client, count host + connected peers + self */
+    amask = (uint8_t)(1u | (1u << ZNetLocalSlot));
+    for (i = 1; i < ZNET_MAX_PLAYERS; i++) {
+      if (s_peers[i].connected) amask |= (uint8_t)(1u << i);
+    }
+    count = znet_count_bits(amask);
   }
+  ZNetPlayerCount = (unsigned char)count;
+
+  snprintf(ZNetP1RomText, sizeof(ZNetP1RomText), "P1: %.21s", p1r);
+  for (i = 0; i < ZNET_MAX_PLAYERS; i++) {
+    char rc = '-';
+    if (amask & (1u << i)) rc = (rmask & (1u << i)) ? 'R' : 'W';
+    rstr[pos++] = (char)('1' + i);
+    rstr[pos++] = rc;
+    if (i < ZNET_MAX_PLAYERS - 1) rstr[pos++] = ' ';
+  }
+  rstr[pos] = '\0';
+  snprintf(ZNetPlayersText, sizeof(ZNetPlayersText), "%d/5  %s", count, rstr);
+
+  if (count < 2) {
+    strcpy(ZNetMatchText, "WAITING FOR PLAYERS");
+    return;
+  }
+
+  /* Host validates all connected clients against P1 ROM */
+  if (ZNetIsHost) {
+    for (i = 1; i < ZNET_MAX_PLAYERS; i++) {
+      if (!s_peers[i].connected) continue;
+      if (!s_peers[i].rom_ok) missing_rom = 1;
+      else if (s_peers[i].crc != p1crc) mismatch = i + 1;
+      else if (s_peers[i].pal != p1pal) mismatch = -(i + 1);
+      if (!s_peers[i].ready) unready = i + 1;
+    }
+  } else {
+    if (!s_local_rom_ok) missing_rom = 1;
+    else if (s_local_crc != p1crc) mismatch = (int)ZNetLocalSlot + 1;
+    else if (s_local_pal != p1pal) mismatch = -((int)ZNetLocalSlot + 1);
+    if (!ZNetLocalReady) unready = (int)ZNetLocalSlot + 1;
+  }
+
+  if (missing_rom) strcpy(ZNetMatchText, "ALL MUST LOAD A ROM");
+  else if (mismatch > 0) snprintf(ZNetMatchText, sizeof(ZNetMatchText), "P%d DIFF ROM", mismatch);
+  else if (mismatch < 0) snprintf(ZNetMatchText, sizeof(ZNetMatchText), "P%d DIFF REGION", -mismatch);
+  else if (unready > 0) snprintf(ZNetMatchText, sizeof(ZNetMatchText), "ROM OK - P%d NOT READY", unready);
+  else strcpy(ZNetMatchText, "ALL READY - HOST START");
 }
 
 static uint16_t znet_parse_port(void) {
@@ -338,9 +413,7 @@ static uint32_t znet_compute_checksum(void) {
 static SOCKET s_sock = INVALID_SOCKET;
 static int    s_wsa_ok = 0;
 
-static uint32_t znet_now_ms(void) {
-  return (uint32_t)GetTickCount();
-}
+static uint32_t znet_now_ms(void) { return (uint32_t)GetTickCount(); }
 
 static void znet_idle_wait(void) {
 #ifndef ZNET_STANDALONE
@@ -363,8 +436,7 @@ static int znet_transport_available(void) { return 1; }
 static int znet_sock_init(void) {
   if (!s_wsa_ok) {
     WSADATA wsa;
-    if (WSAStartup(MAKEWORD(1, 1), &wsa) != 0)
-      return 0;
+    if (WSAStartup(MAKEWORD(1, 1), &wsa) != 0) return 0;
     s_wsa_ok = 1;
   }
   return 1;
@@ -373,27 +445,16 @@ static int znet_sock_init(void) {
 static int znet_sock_open(uint16_t bind_port) {
   struct sockaddr_in addr;
   u_long nonblock = 1;
-
   if (!znet_sock_init()) return 0;
-  if (s_sock != INVALID_SOCKET) {
-    closesocket(s_sock);
-    s_sock = INVALID_SOCKET;
-  }
-
+  if (s_sock != INVALID_SOCKET) { closesocket(s_sock); s_sock = INVALID_SOCKET; }
   s_sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
   if (s_sock == INVALID_SOCKET) return 0;
-
   memset(&addr, 0, sizeof(addr));
   addr.sin_family = AF_INET;
   addr.sin_addr.s_addr = htonl(INADDR_ANY);
   addr.sin_port = htons(bind_port);
-
-  if (bind(s_sock, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
-    closesocket(s_sock);
-    s_sock = INVALID_SOCKET;
-    return 0;
-  }
-  if (ioctlsocket(s_sock, FIONBIO, &nonblock) != 0) {
+  if (bind(s_sock, (struct sockaddr *)&addr, sizeof(addr)) != 0 ||
+      ioctlsocket(s_sock, FIONBIO, &nonblock) != 0) {
     closesocket(s_sock);
     s_sock = INVALID_SOCKET;
     return 0;
@@ -402,16 +463,12 @@ static int znet_sock_open(uint16_t bind_port) {
 }
 
 static void znet_sock_close(void) {
-  if (s_sock != INVALID_SOCKET) {
-    closesocket(s_sock);
-    s_sock = INVALID_SOCKET;
-  }
+  if (s_sock != INVALID_SOCKET) { closesocket(s_sock); s_sock = INVALID_SOCKET; }
 }
 
 static uint32_t znet_parse_ip(const char *ipstr) {
   unsigned long a = inet_addr(ipstr);
-  if (a == INADDR_NONE) return 0;
-  return (uint32_t)a;
+  return (a == INADDR_NONE) ? 0 : (uint32_t)a;
 }
 
 static int znet_sock_send(uint32_t ip_net, uint16_t port_host, const uint8_t *buf, int len) {
@@ -439,7 +496,6 @@ static int znet_sock_recv(uint32_t *ip_out, uint16_t *port_out, uint8_t *buf, in
 #else /* __MSDOS__ / Watt-32 stub */
 
 #include <time.h>
-
 static uint32_t znet_now_ms(void) {
   return (uint32_t)((clock() * 1000UL) / (CLOCKS_PER_SEC ? CLOCKS_PER_SEC : 1));
 }
@@ -458,25 +514,37 @@ static int znet_sock_recv(uint32_t *ip_out, uint16_t *port_out, uint8_t *buf, in
 #endif
 
 /* ============================================================================
- * Packet send helpers
+ * Send helpers (star topology: host broadcasts, client sends to host)
  * ============================================================================ */
-static void znet_send_handshake(uint8_t type, uint8_t arg) {
+static void znet_broadcast(const uint8_t *pkt, int len, int skip_slot) {
+  int i;
+  if (ZNetIsHost) {
+    for (i = 1; i < ZNET_MAX_PLAYERS; i++) {
+      if (i == skip_slot) continue;
+      if (s_peers[i].connected)
+        znet_sock_send(s_peers[i].ip, s_peers[i].port, pkt, len);
+    }
+  } else if (s_peers[0].connected) {
+    znet_sock_send(s_peers[0].ip, s_peers[0].port, pkt, len);
+  }
+}
+
+static void znet_send_handshake_to(uint32_t ip, uint16_t port, uint8_t type, uint8_t arg) {
   uint8_t pkt[ZNET_HELLO_LEN];
   memset(pkt, 0, sizeof(pkt));
   wr16(pkt + 0, ZNET_MAGIC);
   pkt[2] = type;
-  pkt[3] = arg;
+  pkt[3] = arg; /* slot for ACCEPT, reason for REJECT */
   wr32(pkt + 4, s_local_crc);
   pkt[8] = ZNET_PROTO_VER;
   pkt[9] = NetDelay;
   pkt[10] = s_local_pal;
-  znet_sock_send(s_peer_ip, s_peer_port, pkt, ZNET_HELLO_LEN);
+  znet_sock_send(ip, port, pkt, ZNET_HELLO_LEN);
 }
 
-static void znet_send_lobby(void) {
+static void znet_send_lobby_broadcast(void) {
   uint8_t pkt[ZNET_LOBBY_LEN];
   uint8_t flags = 0;
-  if (!s_have_peer) return;
   if (s_local_rom_ok) flags |= 1u;
   if (s_local_pal)    flags |= 2u;
   if (ZNetLocalReady) flags |= 4u;
@@ -486,91 +554,116 @@ static void znet_send_lobby(void) {
   pkt[2] = ZNET_PKT_LOBBY;
   pkt[3] = flags;
   wr32(pkt + 4, s_local_crc);
-  pkt[8] = NetDelay;
+  pkt[8] = ZNetLocalSlot;
+  pkt[9] = znet_compute_active_mask();
+  pkt[10] = znet_compute_ready_mask();
+  pkt[11] = NetDelay;
   strncpy((char *)(pkt + 12), s_local_rom, 21);
   pkt[33] = '\0';
-  znet_sock_send(s_peer_ip, s_peer_port, pkt, ZNET_LOBBY_LEN);
+  znet_broadcast(pkt, ZNET_LOBBY_LEN, -1);
 }
 
-static void znet_send_start(uint8_t delay, uint32_t crc) {
+static void znet_send_start_broadcast(uint8_t delay, uint8_t active_mask, uint32_t crc) {
   uint8_t pkt[ZNET_START_LEN];
-  if (!s_have_peer) return;
   memset(pkt, 0, sizeof(pkt));
   wr16(pkt + 0, ZNET_MAGIC);
   pkt[2] = ZNET_PKT_START;
   pkt[3] = delay;
   wr32(pkt + 4, crc);
-  znet_sock_send(s_peer_ip, s_peer_port, pkt, ZNET_START_LEN);
+  pkt[8] = active_mask;
+  znet_broadcast(pkt, ZNET_START_LEN, -1);
 }
 
-static void znet_send_chat(const char *text) {
+static void znet_send_chat_pkt(int sender_slot_1based, const char *text, int skip_slot) {
   uint8_t pkt[ZNET_CHAT_LEN];
-  if (!s_have_peer || !text || !text[0]) return;
+  if (!text || !text[0]) return;
   memset(pkt, 0, sizeof(pkt));
   wr16(pkt + 0, ZNET_MAGIC);
   pkt[2] = ZNET_PKT_CHAT;
-  pkt[3] = ZNetIsHost ? 1 : 2;
+  pkt[3] = (uint8_t)sender_slot_1based;
   strncpy((char *)(pkt + 4), text, 34);
   pkt[38] = '\0';
-  znet_sock_send(s_peer_ip, s_peer_port, pkt, ZNET_CHAT_LEN);
+  znet_broadcast(pkt, ZNET_CHAT_LEN, skip_slot);
 }
 
-static void znet_send_bye(void) {
+static void znet_send_4byte(uint8_t type, uint8_t arg, int skip_slot) {
   uint8_t pkt[ZNET_BYE_LEN];
-  if (!s_have_peer) return;
   wr16(pkt + 0, ZNET_MAGIC);
-  pkt[2] = ZNET_PKT_BYE;
-  pkt[3] = 0;
-  znet_sock_send(s_peer_ip, s_peer_port, pkt, ZNET_BYE_LEN);
+  pkt[2] = type;
+  pkt[3] = arg;
+  znet_broadcast(pkt, ZNET_BYE_LEN, skip_slot);
 }
 
-static void znet_send_menu_state(uint8_t in_menu) {
-  uint8_t pkt[ZNET_BYE_LEN];
-  if (!s_have_peer) return;
-  wr16(pkt + 0, ZNET_MAGIC);
-  pkt[2] = ZNET_PKT_MENU;
-  pkt[3] = in_menu ? 1 : 0;
-  znet_sock_send(s_peer_ip, s_peer_port, pkt, ZNET_BYE_LEN);
-}
-
-static void znet_send_input(uint32_t frame) {
+static void znet_send_client_input(uint32_t frame) {
   uint8_t pkt[ZNET_INPUT_LEN];
-  uint32_t f;
+  uint32_t f, chk = 0;
+  uint8_t flags = (uint8_t)((ZNetLocalSlot & 0x07u) << 4);
   int k;
-  uint32_t chk = 0;
-  uint8_t flags = 0;
 
+  if (!s_peers[0].connected) return;
   wr16(pkt + 0, ZNET_MAGIC);
   pkt[2] = ZNET_PKT_INPUT;
-  pkt[3] = 0;
   wr32(pkt + 4, frame);
 
   for (k = 0; k < 3; k++) {
     uint16_t pad = 0;
     if (frame >= (uint32_t)k) {
       f = frame - (uint32_t)k;
-      if (s_local_ring[f & ZNET_RING_MASK].valid &&
-          s_local_ring[f & ZNET_RING_MASK].frame == f) {
-        pad = s_local_ring[f & ZNET_RING_MASK].pad;
+      if (s_ring[f & ZNET_RING_MASK].frame == f &&
+          (s_ring[f & ZNET_RING_MASK].valid_mask & (1u << ZNetLocalSlot))) {
+        pad = s_ring[f & ZNET_RING_MASK].pads[ZNetLocalSlot];
       }
     }
     wr16(pkt + 8 + k * 2, pad);
   }
-
-  if (s_local_ring[frame & ZNET_RING_MASK].has_chk) {
+  if (s_ring[frame & ZNET_RING_MASK].frame == frame && s_ring[frame & ZNET_RING_MASK].has_chk) {
     flags |= 1u;
-    chk = s_local_ring[frame & ZNET_RING_MASK].chk;
+    chk = s_ring[frame & ZNET_RING_MASK].chk;
   }
   pkt[3] = flags;
   wr32(pkt + 14, chk);
+  znet_sock_send(s_peers[0].ip, s_peers[0].port, pkt, ZNET_INPUT_LEN);
+}
 
-  znet_sock_send(s_peer_ip, s_peer_port, pkt, ZNET_INPUT_LEN);
+static void znet_send_host_input5(uint32_t frame) {
+  uint8_t pkt[ZNET_INPUT5_LEN];
+  uint32_t f, chk = 0;
+  uint8_t flags = 0;
+  int k, p;
+
+  memset(pkt, 0, sizeof(pkt));
+  wr16(pkt + 0, ZNET_MAGIC);
+  pkt[2] = ZNET_PKT_INPUT5;
+  wr32(pkt + 4, frame);
+
+  for (k = 0; k < 3; k++) {
+    int off = 8 + k * (ZNET_MAX_PLAYERS * 2);
+    uint8_t vmask = 0;
+    if (frame >= (uint32_t)k) {
+      f = frame - (uint32_t)k;
+      if (s_ring[f & ZNET_RING_MASK].frame == f) {
+        vmask = s_ring[f & ZNET_RING_MASK].valid_mask;
+        for (p = 0; p < ZNET_MAX_PLAYERS; p++) {
+          if (vmask & (1u << p)) {
+            wr16(pkt + off + p * 2, s_ring[f & ZNET_RING_MASK].pads[p]);
+          }
+        }
+      }
+    }
+    pkt[42 + k] = vmask;
+  }
+  if (s_ring[frame & ZNET_RING_MASK].frame == frame && s_ring[frame & ZNET_RING_MASK].has_chk) {
+    flags |= 1u;
+    chk = s_ring[frame & ZNET_RING_MASK].chk;
+  }
+  pkt[3] = flags;
+  wr32(pkt + 38, chk);
+  znet_broadcast(pkt, ZNET_INPUT5_LEN, -1);
 }
 
 static void znet_reset_rings(void) {
   uint32_t i;
-  memset(s_local_ring, 0, sizeof(s_local_ring));
-  memset(s_remote_ring, 0, sizeof(s_remote_ring));
+  memset(s_ring, 0, sizeof(s_ring));
   s_frame = 0;
   s_desynced = 0;
   s_last_chk_frame = 0;
@@ -578,37 +671,36 @@ static void znet_reset_rings(void) {
   s_remote_chk_frame = 0;
   s_remote_chk_val = 0;
   s_local_in_menu = 0;
-  s_peer_in_menu = 0;
   s_last_hb_ms = 0;
 
   for (i = 0; i < (uint32_t)s_delay; i++) {
-    znet_slot_t *ls = &s_local_ring[i & ZNET_RING_MASK];
-    znet_slot_t *rs = &s_remote_ring[i & ZNET_RING_MASK];
-    ls->frame = i; ls->pad = 0; ls->valid = 1; ls->has_chk = 0;
-    rs->frame = i; rs->pad = 0; rs->valid = 1; rs->has_chk = 0;
+    znet_frame_t *sl = &s_ring[i & ZNET_RING_MASK];
+    sl->frame = i;
+    sl->valid_mask = s_active_mask;
+    sl->has_chk = 0;
   }
 }
 
-static void znet_store_remote_input(uint32_t f, uint16_t pad, uint8_t has_chk, uint32_t chk) {
-  znet_slot_t *rs;
+static void znet_store_pad(uint32_t f, int player, uint16_t pad, uint8_t has_chk, uint32_t chk) {
+  znet_frame_t *sl;
+  if (player < 0 || player >= ZNET_MAX_PLAYERS) return;
   if (f + ZNET_RING_SIZE <= s_frame) return;
   if (f > s_frame + ZNET_RING_SIZE - 1) return;
 
-  rs = &s_remote_ring[f & ZNET_RING_MASK];
-  if (!rs->valid || rs->frame != f) {
-    rs->frame = f;
-    rs->pad = pad;
-    rs->valid = 1;
-    rs->has_chk = has_chk;
-    rs->chk = chk;
-  } else if (has_chk && !rs->has_chk) {
-    rs->has_chk = 1;
-    rs->chk = chk;
+  sl = &s_ring[f & ZNET_RING_MASK];
+  if (sl->frame != f) {
+    memset(sl, 0, sizeof(*sl));
+    sl->frame = f;
+  }
+  sl->pads[player] = pad;
+  sl->valid_mask |= (uint8_t)(1u << player);
+  if (has_chk && !sl->has_chk) {
+    sl->has_chk = 1;
+    sl->chk = chk;
   }
 }
 
-static void znet_check_desync(uint32_t frame, uint32_t local_chk, uint32_t remote_chk) {
-  (void)frame;
+static void znet_check_desync(uint32_t local_chk, uint32_t remote_chk) {
   if (!s_desynced && local_chk != remote_chk) {
     s_desynced = 1;
     znet_set_status("OUT OF SYNC - CHECK FPS OR LAG");
@@ -616,18 +708,97 @@ static void znet_check_desync(uint32_t frame, uint32_t local_chk, uint32_t remot
   }
 }
 
-static void znet_enter_playing(uint8_t neg_delay) {
+static int znet_find_peer(uint32_t ip, uint16_t port) {
+  int i;
+  if (!ZNetIsHost) {
+    return (s_peers[0].connected && s_peers[0].ip == ip && s_peers[0].port == port) ? 0 : -1;
+  }
+  for (i = 1; i < ZNET_MAX_PLAYERS; i++) {
+    if (s_peers[i].connected && s_peers[i].ip == ip && s_peers[i].port == port)
+      return i;
+  }
+  return -1;
+}
+
+static int znet_any_peer_in_menu(void) {
+  int i;
+  if (!ZNetIsHost) return s_peers[0].in_menu;
+  for (i = 1; i < ZNET_MAX_PLAYERS; i++) {
+    if (s_peers[i].connected && s_peers[i].in_menu) return 1;
+  }
+  return 0;
+}
+
+static void znet_drop_peer(int slot, uint32_t now) {
+  char msg[40];
+  (void)now;
+  if (slot < 0 || slot >= ZNET_MAX_PLAYERS) return;
+  if (!ZNetIsHost) {
+    znet_sock_close();
+    ZNetActive = 0;
+    ZNetState = ZNET_STATE_IDLE;
+    ZNetChatOpen = 0;
+    ZNetLocalReady = 0;
+    memset(s_peers, 0, sizeof(s_peers));
+    znet_set_status("HOST DISCONNECTED");
+    znet_show_osd("NETPLAY - HOST DISCONNECTED", 240);
+    znet_update_lobby_display();
+    return;
+  }
+  s_peers[slot].connected = 0;
+  s_peers[slot].ready = 0;
+  s_peers[slot].in_menu = 0;
+  s_active_mask &= (uint8_t)~(1u << slot);
+  snprintf(msg, sizeof(msg), "P%d LEFT ROOM", slot + 1);
+  znet_push_chat(0, msg);
+  znet_show_osd(msg, 240);
+  if (znet_count_bits(znet_compute_active_mask()) < 2) {
+    if (ZNetState == ZNET_STATE_PLAYING) {
+      ZNetActive = 0;
+      ZNetState = ZNET_STATE_HOSTING;
+      ZNetChatOpen = 0;
+      znet_set_status("ALL PLAYERS LEFT");
+    } else {
+      ZNetState = ZNET_STATE_HOSTING;
+      znet_set_status("HOSTING - WAITING P2");
+    }
+  }
+  znet_update_lobby_display();
+}
+
+static void znet_enter_playing(uint8_t neg_delay, uint8_t amask) {
+  int i;
+  uint32_t now = znet_now_ms();
   if (neg_delay > ZNET_MAX_DELAY) neg_delay = ZNET_MAX_DELAY;
   s_delay = neg_delay;
+  s_active_mask = amask;
+  ZNetPlayerCount = (unsigned char)znet_count_bits(amask);
+#ifndef ZNET_STANDALONE
+  if (ZNetPlayerCount >= 3 && !SFXEnable) MultiTap = 1;
+#endif
   znet_reset_rings();
   ZNetState = ZNET_STATE_PLAYING;
   ZNetActive = 1;
   ZNetNeedReset = 1;
   ZNetChatOpen = 0;
-  s_last_rx_ms = znet_now_ms();
-  s_last_tx_ms = s_last_rx_ms;
-  znet_set_status(ZNetIsHost ? "PLAYING - P1 HOST" : "PLAYING - P2 CLIENT");
-  znet_show_osd(ZNetIsHost ? "NETPLAY CONNECTED - P1" : "NETPLAY CONNECTED - P2", 180);
+  for (i = 0; i < ZNET_MAX_PLAYERS; i++) {
+    s_peers[i].last_rx_ms = now;
+    s_peers[i].in_menu = 0;
+  }
+  s_last_tx_ms = now;
+  {
+    char msg[36], st[36];
+    snprintf(msg, sizeof(msg), "NETPLAY CONNECTED - P%d", (int)ZNetLocalSlot + 1);
+    snprintf(st, sizeof(st), ZNetIsHost ? "PLAYING - P1 HOST" : "PLAYING - P%d", (int)ZNetLocalSlot + 1);
+    znet_set_status(st);
+    znet_show_osd(msg, 180);
+  }
+}
+
+static int znet_all_frame_ready(uint32_t f) {
+  znet_frame_t *sl = &s_ring[f & ZNET_RING_MASK];
+  if (sl->frame != f) return 0;
+  return ((sl->valid_mask & s_active_mask) == s_active_mask);
 }
 
 /* Drain incoming UDP packets */
@@ -640,183 +811,237 @@ static void znet_drain_packets(void) {
 
   while ((n = znet_sock_recv(&src_ip, &src_port, buf, (int)sizeof(buf))) >= 4) {
     uint8_t type;
+    int slot;
     if (rd16(buf) != ZNET_MAGIC) continue;
     type = buf[2];
+    slot = znet_find_peer(src_ip, src_port);
 
-    if (type == ZNET_PKT_BYE) {
-      if ((ZNetState == ZNET_STATE_LOBBY || ZNetState == ZNET_STATE_PLAYING) &&
-          src_ip == s_peer_ip && src_port == s_peer_port) {
-        znet_sock_close();
-        ZNetActive = 0;
-        ZNetState = ZNET_STATE_IDLE;
-        ZNetChatOpen = 0;
-        ZNetLocalReady = 0;
-        ZNetPeerReady = 0;
-        s_have_peer = 0;
-        s_peer_in_menu = 0;
-        s_peer_rom_ok = 0;
-        strcpy(s_peer_rom, "NONE");
-        znet_set_status("PEER DISCONNECTED");
-        znet_show_osd("NETPLAY - PEER DISCONNECTED", 240);
-        znet_update_lobby_display();
+    if (type == ZNET_PKT_BYE && slot >= 0) {
+      if (ZNetIsHost) {
+        znet_drop_peer(slot, now);
+        znet_send_lobby_broadcast();
+      } else {
+        znet_drop_peer(0, now);
       }
       continue;
     }
 
-    if (type == ZNET_PKT_CHAT && n >= ZNET_CHAT_LEN) {
-      if ((ZNetState == ZNET_STATE_LOBBY || ZNetState == ZNET_STATE_PLAYING) &&
-          src_ip == s_peer_ip && src_port == s_peer_port) {
-        char txt[36];
-        int sender = (buf[3] == 1) ? 1 : 2;
-        memcpy(txt, buf + 4, 34);
-        txt[34] = '\0';
-        s_last_rx_ms = now;
-        znet_push_chat(sender, txt);
+    if (type == ZNET_PKT_RESET && slot >= 0 && ZNetState == ZNET_STATE_PLAYING) {
+      char msg[36];
+      int sender = (buf[3] >= 1 && buf[3] <= ZNET_MAX_PLAYERS) ? buf[3] : (slot + 1);
+      s_peers[slot].last_rx_ms = now;
+      if (ZNetIsHost) znet_send_4byte(ZNET_PKT_RESET, (uint8_t)sender, slot);
+      znet_reset_rings();
+      ZNetNeedReset = 1;
+      snprintf(msg, sizeof(msg), "P%d RESET GAME", sender);
+      znet_show_osd(msg, 180);
+      continue;
+    }
+
+    if (type == ZNET_PKT_CHAT && n >= ZNET_CHAT_LEN && slot >= 0) {
+      char txt[36];
+      int sender = (buf[3] >= 1 && buf[3] <= ZNET_MAX_PLAYERS) ? buf[3] : (slot + 1);
+      memcpy(txt, buf + 4, 34);
+      txt[34] = '\0';
+      s_peers[slot].last_rx_ms = now;
+      if (ZNetIsHost) znet_send_chat_pkt(sender, txt, slot);
+      znet_push_chat(sender, txt);
+      continue;
+    }
+
+    if (type == ZNET_PKT_MENU && slot >= 0 && ZNetState == ZNET_STATE_PLAYING) {
+      uint8_t peer_menu = (buf[3] & 1u) ? 1 : 0;
+      int who = ((buf[3] >> 1) >= 1 && (buf[3] >> 1) <= ZNET_MAX_PLAYERS)
+                  ? (buf[3] >> 1) : (slot + 1);
+      s_peers[slot].last_rx_ms = now;
+      if (ZNetIsHost) znet_send_4byte(ZNET_PKT_MENU, (uint8_t)(peer_menu | (who << 1)), slot);
+      if (peer_menu && !s_peers[slot].in_menu) {
+        char msg[36];
+        s_peers[slot].in_menu = 1;
+        snprintf(msg, sizeof(msg), "P%d IN MENU", who);
+        znet_set_status(msg);
+        znet_show_osd(msg, 300);
+        znet_redraw_osd();
+      } else if (!peer_menu && s_peers[slot].in_menu) {
+        char msg[36];
+        s_peers[slot].in_menu = 0;
+        snprintf(msg, sizeof(msg), "P%d RESUMED", who);
+        znet_set_status(ZNetIsHost ? "PLAYING - P1 HOST" : "PLAYING");
+        znet_show_osd(msg, 120);
       }
       continue;
     }
 
-    if (type == ZNET_PKT_MENU) {
-      if (ZNetState == ZNET_STATE_PLAYING &&
-          src_ip == s_peer_ip && src_port == s_peer_port) {
-        uint8_t peer_menu = buf[3] ? 1 : 0;
-        s_last_rx_ms = now;
-        if (peer_menu && !s_peer_in_menu) {
-          const char *msg = ZNetIsHost ? "P2 IN MENU" : "P1 IN MENU";
-          s_peer_in_menu = 1;
-          znet_set_status(msg);
-          znet_show_osd(msg, 300);
-          znet_redraw_osd();
-        } else if (!peer_menu && s_peer_in_menu) {
-          const char *msg = ZNetIsHost ? "P2 RESUMED" : "P1 RESUMED";
-          s_peer_in_menu = 0;
-          znet_set_status(ZNetIsHost ? "PLAYING - P1 HOST" : "PLAYING - P2 CLIENT");
-          znet_show_osd(msg, 120);
-        }
-      }
-      continue;
-    }
-
-    if (ZNetState == ZNET_STATE_HOSTING && type == ZNET_PKT_HELLO && n >= ZNET_HELLO_LEN) {
-      uint8_t peer_ver = buf[8];
-      s_peer_ip = src_ip;
-      s_peer_port = src_port;
-      s_have_peer = 1;
-
-      if (peer_ver != ZNET_PROTO_VER) {
-        znet_send_handshake(ZNET_PKT_REJECT, ZNET_REJ_VERSION);
-        znet_set_status("VERSION MISMATCH");
+    /* Host accepts new clients while in HOSTING or LOBBY */
+    if (ZNetIsHost && (ZNetState == ZNET_STATE_HOSTING || ZNetState == ZNET_STATE_LOBBY) &&
+        type == ZNET_PKT_HELLO && n >= ZNET_HELLO_LEN) {
+      if (buf[8] != ZNET_PROTO_VER) {
+        znet_send_handshake_to(src_ip, src_port, ZNET_PKT_REJECT, ZNET_REJ_VERSION);
         continue;
       }
-
+      if (slot < 0) {
+        int i;
+        for (i = 1; i < ZNET_MAX_PLAYERS; i++) {
+          if (!s_peers[i].connected) { slot = i; break; }
+        }
+        if (slot < 0) {
+          znet_send_handshake_to(src_ip, src_port, ZNET_PKT_REJECT, ZNET_REJ_FULL);
+          continue;
+        }
+        memset(&s_peers[slot], 0, sizeof(s_peers[slot]));
+        s_peers[slot].connected = 1;
+        s_peers[slot].ip = src_ip;
+        s_peers[slot].port = src_port;
+        s_peers[slot].last_rx_ms = now;
+        strcpy(s_peers[slot].rom, "NONE");
+        {
+          char msg[36];
+          snprintf(msg, sizeof(msg), "P%d JOINED ROOM", slot + 1);
+          znet_push_chat(0, msg);
+          znet_set_status(msg);
+        }
+      }
       znet_refresh_local_rom();
       ZNetState = ZNET_STATE_LOBBY;
-      ZNetIsHost = 1;
-      ZNetActive = 0;
       ZNetLocalReady = 1;
-      ZNetPeerReady = 0;
-      s_last_rx_ms = now;
-      s_last_hb_ms = now;
-      znet_send_handshake(ZNET_PKT_ACCEPT, 1);
-      znet_send_lobby();
-      znet_set_status("IN LOBBY - P2 JOINED");
-      znet_push_chat(0, "P2 JOINED ROOM");
+      znet_send_handshake_to(src_ip, src_port, ZNET_PKT_ACCEPT, (uint8_t)slot);
+      znet_send_lobby_broadcast();
       znet_update_lobby_display();
       continue;
     }
 
+    /* Client waiting to connect */
     if (ZNetState == ZNET_STATE_CONNECTING && n >= ZNET_HELLO_LEN) {
-      if (src_ip != s_peer_ip || src_port != s_peer_port) continue;
+      if (src_ip != s_peers[0].ip || src_port != s_peers[0].port) continue;
       if (type == ZNET_PKT_REJECT) {
         znet_sock_close();
         ZNetState = ZNET_STATE_IDLE;
-        s_have_peer = 0;
-        znet_set_status("VERSION MISMATCH");
+        memset(s_peers, 0, sizeof(s_peers));
+        znet_set_status(buf[3] == ZNET_REJ_FULL ? "ROOM FULL" : "VERSION MISMATCH");
         continue;
       }
       if (type == ZNET_PKT_ACCEPT) {
-        znet_refresh_local_rom();
+        ZNetLocalSlot = (buf[3] >= 1 && buf[3] < ZNET_MAX_PLAYERS) ? buf[3] : 1;
         ZNetState = ZNET_STATE_LOBBY;
         ZNetIsHost = 0;
         ZNetActive = 0;
         ZNetLocalReady = 0;
-        ZNetPeerReady = 0;
-        s_last_rx_ms = now;
+        s_peers[0].connected = 1;
+        s_peers[0].last_rx_ms = now;
         s_last_hb_ms = now;
-        znet_send_lobby();
-        znet_set_status("IN LOBBY - CLICK READY");
-        znet_push_chat(0, "JOINED ROOM");
+        znet_refresh_local_rom();
+        znet_send_lobby_broadcast();
+        {
+          char msg[36];
+          snprintf(msg, sizeof(msg), "IN LOBBY AS P%d", (int)ZNetLocalSlot + 1);
+          znet_set_status(msg);
+          znet_push_chat(0, msg);
+        }
         znet_update_lobby_display();
         continue;
       }
     }
 
-    if (ZNetState == ZNET_STATE_LOBBY && type == ZNET_PKT_LOBBY && n >= ZNET_LOBBY_LEN) {
-      uint8_t flags;
-      if (src_ip != s_peer_ip || src_port != s_peer_port) continue;
-      s_last_rx_ms = now;
-      flags = buf[3];
-      s_peer_rom_ok = (flags & 1u) ? 1 : 0;
-      s_peer_pal    = (flags & 2u) ? 1 : 0;
-      ZNetPeerReady = (flags & 4u) ? 1 : 0;
-      s_peer_crc    = rd32(buf + 4);
-      memcpy(s_peer_rom, buf + 12, 21);
-      s_peer_rom[21] = '\0';
-      if (!s_peer_rom[0]) strcpy(s_peer_rom, s_peer_rom_ok ? "LOADED ROM" : "NONE");
-      znet_update_lobby_display();
-      continue;
-    }
-
-    if (ZNetState == ZNET_STATE_LOBBY && !ZNetIsHost && type == ZNET_PKT_START && n >= ZNET_START_LEN) {
-      if (src_ip != s_peer_ip || src_port != s_peer_port) continue;
-      znet_enter_playing(buf[3]);
-      continue;
-    }
-
-    if (ZNetState == ZNET_STATE_PLAYING && n >= ZNET_INPUT_LEN && type == ZNET_PKT_INPUT) {
-      uint32_t f;
-      uint8_t flags;
-      uint32_t chk;
-      int k;
-      if (src_ip != s_peer_ip || src_port != s_peer_port) continue;
-      s_last_rx_ms = now;
-      if (s_peer_in_menu) {
-        s_peer_in_menu = 0;
-        znet_set_status(ZNetIsHost ? "PLAYING - P1 HOST" : "PLAYING - P2 CLIENT");
-        znet_show_osd(ZNetIsHost ? "P2 RESUMED" : "P1 RESUMED", 120);
+    if (ZNetState == ZNET_STATE_LOBBY && type == ZNET_PKT_LOBBY && n >= ZNET_LOBBY_LEN && slot >= 0) {
+      int ps = buf[8];
+      uint8_t flags = buf[3];
+      s_peers[slot].last_rx_ms = now;
+      if (ZNetIsHost) {
+        s_peers[slot].rom_ok = (flags & 1u) ? 1 : 0;
+        s_peers[slot].pal    = (flags & 2u) ? 1 : 0;
+        s_peers[slot].ready  = (flags & 4u) ? 1 : 0;
+        s_peers[slot].crc    = rd32(buf + 4);
+        memcpy(s_peers[slot].rom, buf + 12, 21);
+        s_peers[slot].rom[21] = '\0';
+        if (!s_peers[slot].rom[0]) strcpy(s_peers[slot].rom, s_peers[slot].rom_ok ? "LOADED ROM" : "NONE");
+        znet_update_lobby_display();
+      } else if (ps == 0) {
+        /* Host's lobby packet carries full active/ready bitmasks */
+        uint8_t amask = buf[9], rmask = buf[10];
+        int i;
+        s_peers[0].rom_ok = (flags & 1u) ? 1 : 0;
+        s_peers[0].pal    = (flags & 2u) ? 1 : 0;
+        s_peers[0].ready  = (flags & 4u) ? 1 : 0;
+        s_peers[0].crc    = rd32(buf + 4);
+        memcpy(s_peers[0].rom, buf + 12, 21);
+        s_peers[0].rom[21] = '\0';
+        for (i = 1; i < ZNET_MAX_PLAYERS; i++) {
+          if (i == (int)ZNetLocalSlot) continue;
+          s_peers[i].connected = (amask & (1u << i)) ? 1 : 0;
+          s_peers[i].ready     = (rmask & (1u << i)) ? 1 : 0;
+        }
+        znet_update_lobby_display();
       }
-      flags = buf[3];
-      f = rd32(buf + 4);
-      chk = rd32(buf + 14);
+      continue;
+    }
+
+    if (ZNetState == ZNET_STATE_LOBBY && !ZNetIsHost && type == ZNET_PKT_START && n >= ZNET_START_LEN && slot == 0) {
+      znet_enter_playing(buf[3], buf[8] ? buf[8] : (uint8_t)(1u | (1u << ZNetLocalSlot)));
+      continue;
+    }
+
+    /* Host receives per-client input */
+    if (ZNetIsHost && ZNetState == ZNET_STATE_PLAYING && n >= ZNET_INPUT_LEN && type == ZNET_PKT_INPUT && slot >= 1) {
+      uint8_t flags = buf[3];
+      uint32_t f = rd32(buf + 4);
+      uint32_t chk = rd32(buf + 14);
+      int k;
+      s_peers[slot].last_rx_ms = now;
+      if (s_peers[slot].in_menu) {
+        char msg[36];
+        s_peers[slot].in_menu = 0;
+        snprintf(msg, sizeof(msg), "P%d RESUMED", slot + 1);
+        znet_set_status("PLAYING - P1 HOST");
+        znet_show_osd(msg, 120);
+      }
       for (k = 0; k < 3; k++) {
+        if (f >= (uint32_t)k)
+          znet_store_pad(f - (uint32_t)k, slot, rd16(buf + 8 + k * 2), 0, 0);
+      }
+      if (flags & 1u) {
+        s_remote_chk_frame = f;
+        s_remote_chk_val = chk;
+        if (s_last_chk_frame == f) znet_check_desync(s_last_chk_val, s_remote_chk_val);
+      }
+      continue;
+    }
+
+    /* Client receives bundled 5-player input from Host */
+    if (!ZNetIsHost && ZNetState == ZNET_STATE_PLAYING && n >= ZNET_INPUT5_LEN && type == ZNET_PKT_INPUT5 && slot == 0) {
+      uint8_t flags = buf[3];
+      uint32_t f = rd32(buf + 4);
+      uint32_t chk = rd32(buf + 38);
+      int k, p;
+      s_peers[0].last_rx_ms = now;
+      if (s_peers[0].in_menu) {
+        s_peers[0].in_menu = 0;
+        znet_set_status("PLAYING");
+        znet_show_osd("P1 RESUMED", 120);
+      }
+      for (k = 0; k < 3; k++) {
+        int off = 8 + k * (ZNET_MAX_PLAYERS * 2);
+        uint8_t vmask = buf[42 + k];
         if (f >= (uint32_t)k) {
-          uint16_t pad = rd16(buf + 8 + k * 2);
-          znet_store_remote_input(f - (uint32_t)k, pad,
-                                  (k == 0 && (flags & 1u)) ? 1 : 0,
-                                  (k == 0) ? chk : 0);
+          for (p = 0; p < ZNET_MAX_PLAYERS; p++) {
+            if (p == (int)ZNetLocalSlot) continue;
+            if (!(vmask & (1u << p))) continue;
+            znet_store_pad(f - (uint32_t)k, p, rd16(buf + off + p * 2),
+                           (k == 0 && p == 0 && (flags & 1u)) ? 1 : 0,
+                           (k == 0 && p == 0) ? chk : 0);
+          }
         }
       }
       if (flags & 1u) {
         s_remote_chk_frame = f;
         s_remote_chk_val = chk;
-        if (s_last_chk_frame == f) {
-          znet_check_desync(f, s_last_chk_val, s_remote_chk_val);
-        }
+        if (s_last_chk_frame == f) znet_check_desync(s_last_chk_val, s_remote_chk_val);
       }
       continue;
     }
 
-    /* Duplicate HELLO if ACCEPT packet was lost */
-    if (ZNetState == ZNET_STATE_LOBBY && ZNetIsHost && type == ZNET_PKT_HELLO &&
-        src_ip == s_peer_ip && src_port == s_peer_port) {
-      znet_send_handshake(ZNET_PKT_ACCEPT, 1);
-      znet_send_lobby();
-      continue;
-    }
-    /* Duplicate START if host started while client was on an earlier tick */
-    if (ZNetState == ZNET_STATE_PLAYING && ZNetIsHost && type == ZNET_PKT_LOBBY &&
-        src_ip == s_peer_ip && src_port == s_peer_port && s_frame < 4) {
-      znet_send_start(s_delay, s_local_crc);
+    /* Duplicate START resend if client missed it */
+    if (ZNetIsHost && ZNetState == ZNET_STATE_PLAYING && type == ZNET_PKT_LOBBY && slot >= 1 && s_frame < 4) {
+      znet_send_start_broadcast(s_delay, s_active_mask, s_local_crc);
       continue;
     }
   }
@@ -838,14 +1063,14 @@ static void znet_poll_ingame_chat(void) {
     }
     if (ch == 13) { /* ENTER: send */
       if (len > 0) {
-        znet_send_chat(ZNetChatInput);
-        znet_push_chat(ZNetIsHost ? 1 : 2, ZNetChatInput);
+        znet_send_chat_pkt((int)ZNetLocalSlot + 1, ZNetChatInput, -1);
+        znet_push_chat((int)ZNetLocalSlot + 1, ZNetChatInput);
       }
       ZNetChatOpen = 0;
       ZNetChatInput[0] = '\0';
       return;
     }
-    if (ch == 8) { /* Backspace */
+    if (ch == 8) {
       if (len > 0) ZNetChatInput[--len] = '\0';
       continue;
     }
@@ -866,31 +1091,20 @@ static void znet_poll_ingame_chat(void) {
 void ZNetHost(void) {
   uint16_t port = znet_parse_port();
   ZNetStop();
-
-  if (!znet_transport_available()) {
-    znet_set_status("DOS: WATT-32 NOT LINKED");
-    return;
-  }
+  if (!znet_transport_available()) { znet_set_status("DOS: WATT-32 NOT LINKED"); return; }
   if (NetDelay > ZNET_MAX_DELAY) NetDelay = ZNET_MAX_DELAY;
-  s_delay = NetDelay;
+  if (!znet_sock_open(port)) { znet_set_status("PORT BIND FAILED"); return; }
 
-  if (!znet_sock_open(port)) {
-    znet_set_status("PORT BIND FAILED");
-    return;
-  }
-
+  memset(s_peers, 0, sizeof(s_peers));
   znet_refresh_local_rom();
   ZNetState = ZNET_STATE_HOSTING;
   ZNetIsHost = 1;
+  ZNetLocalSlot = 0;
   ZNetActive = 0;
   ZNetNeedReset = 0;
   ZNetLocalReady = 1;
-  ZNetPeerReady = 0;
-  s_have_peer = 0;
-  s_peer_rom_ok = 0;
-  strcpy(s_peer_rom, "WAIT");
-  s_last_rx_ms = znet_now_ms();
-  znet_set_status("HOSTING - WAITING P2");
+  s_active_mask = 1;
+  znet_set_status("HOSTING - WAITING P2..P5");
   znet_update_lobby_display();
 }
 
@@ -898,117 +1112,91 @@ void ZNetJoin(void) {
   uint16_t port = znet_parse_port();
   uint32_t ip;
   ZNetStop();
-
-  if (!znet_transport_available()) {
-    znet_set_status("DOS: WATT-32 NOT LINKED");
-    return;
-  }
+  if (!znet_transport_available()) { znet_set_status("DOS: WATT-32 NOT LINKED"); return; }
   ip = znet_parse_ip(NetIP);
-  if (ip == 0) {
-    znet_set_status("INVALID IP ADDRESS");
-    return;
-  }
+  if (ip == 0) { znet_set_status("INVALID IP ADDRESS"); return; }
   if (NetDelay > ZNET_MAX_DELAY) NetDelay = ZNET_MAX_DELAY;
-  s_delay = NetDelay;
+  if (!znet_sock_open(0)) { znet_set_status("SOCKET OPEN FAILED"); return; }
 
-  if (!znet_sock_open(0)) {
-    znet_set_status("SOCKET OPEN FAILED");
-    return;
-  }
-
+  memset(s_peers, 0, sizeof(s_peers));
   znet_refresh_local_rom();
-  s_peer_ip = ip;
-  s_peer_port = port;
-  s_have_peer = 1;
+  s_peers[0].ip = ip;
+  s_peers[0].port = port;
+  s_peers[0].last_rx_ms = znet_now_ms();
+  s_last_tx_ms = s_peers[0].last_rx_ms;
   ZNetState = ZNET_STATE_CONNECTING;
   ZNetIsHost = 0;
+  ZNetLocalSlot = 1;
   ZNetActive = 0;
   ZNetNeedReset = 0;
   ZNetLocalReady = 0;
-  ZNetPeerReady = 0;
-  s_last_rx_ms = znet_now_ms();
-  s_last_tx_ms = s_last_rx_ms;
-  znet_send_handshake(ZNET_PKT_HELLO, 0);
+  znet_send_handshake_to(ip, port, ZNET_PKT_HELLO, 0);
   znet_set_status("CONNECTING TO LOBBY");
   znet_update_lobby_display();
 }
 
 void ZNetStop(void) {
   if (ZNetState == ZNET_STATE_LOBBY || ZNetState == ZNET_STATE_PLAYING) {
-    znet_send_bye();
+    znet_send_4byte(ZNET_PKT_BYE, (uint8_t)(ZNetLocalSlot + 1), -1);
   }
   znet_sock_close();
+  memset(s_peers, 0, sizeof(s_peers));
   ZNetActive = 0;
   ZNetState = ZNET_STATE_IDLE;
+  ZNetIsHost = 0;
+  ZNetLocalSlot = 0;
+  ZNetPlayerCount = 1;
   ZNetNeedReset = 0;
   ZNetChatOpen = 0;
   ZNetLocalReady = 0;
-  ZNetPeerReady = 0;
-  s_have_peer = 0;
+  s_active_mask = 1;
   s_desynced = 0;
   s_local_in_menu = 0;
-  s_peer_in_menu = 0;
-  s_peer_rom_ok = 0;
-  strcpy(s_peer_rom, "NONE");
   znet_refresh_local_rom();
   znet_set_status("IDLE");
   znet_update_lobby_display();
 }
 
-void ZNetDelayDec(void) {
-  if (NetDelay > 0) NetDelay--;
-}
-
-void ZNetDelayInc(void) {
-  if (NetDelay < ZNET_MAX_DELAY) NetDelay++;
-}
+void ZNetDelayDec(void) { if (NetDelay > 0) NetDelay--; }
+void ZNetDelayInc(void) { if (NetDelay < ZNET_MAX_DELAY) NetDelay++; }
 
 void ZNetToggleReady(void) {
   if (ZNetState != ZNET_STATE_LOBBY) return;
   znet_refresh_local_rom();
-  if (!s_local_rom_ok) {
-    znet_set_status("LOAD A ROM FIRST");
-    return;
-  }
+  if (!s_local_rom_ok) { znet_set_status("LOAD A ROM FIRST"); return; }
   ZNetLocalReady = ZNetLocalReady ? 0 : 1;
-  znet_send_lobby();
+  znet_send_lobby_broadcast();
   znet_set_status(ZNetLocalReady ? "READY - WAIT HOST START" : "IN LOBBY - NOT READY");
   znet_update_lobby_display();
 }
 
 void ZNetStartGame(void) {
+  uint8_t amask;
+  int i;
   if (ZNetState != ZNET_STATE_LOBBY) return;
-  if (!ZNetIsHost) {
-    znet_set_status("ONLY HOST CAN START");
-    return;
-  }
+  if (!ZNetIsHost) { znet_set_status("ONLY HOST CAN START"); return; }
   znet_refresh_local_rom();
-  if (!s_local_rom_ok || !s_peer_rom_ok) {
-    znet_set_status("BOTH MUST LOAD A ROM");
-    return;
-  }
-  if (s_local_crc != s_peer_crc) {
-    znet_set_status("ROM MISMATCH");
-    return;
-  }
-  if (s_local_pal != s_peer_pal) {
-    znet_set_status("REGION MISMATCH");
-    return;
-  }
-  if (!ZNetPeerReady) {
-    znet_set_status("WAITING FOR P2 READY");
-    return;
+  amask = znet_compute_active_mask();
+  if (znet_count_bits(amask) < 2) { znet_set_status("WAITING FOR PLAYERS"); return; }
+  if (!s_local_rom_ok) { znet_set_status("LOAD A ROM FIRST"); return; }
+
+  for (i = 1; i < ZNET_MAX_PLAYERS; i++) {
+    if (!s_peers[i].connected) continue;
+    if (!s_peers[i].rom_ok) { znet_set_status("ALL MUST LOAD A ROM"); return; }
+    if (s_peers[i].crc != s_local_crc) { znet_set_status("ROM MISMATCH"); return; }
+    if (s_peers[i].pal != s_local_pal) { znet_set_status("REGION MISMATCH"); return; }
+    if (!s_peers[i].ready) { znet_set_status("WAITING FOR READY"); return; }
   }
 
-  znet_send_start(NetDelay, s_local_crc);
-  znet_enter_playing(NetDelay);
+  znet_send_start_broadcast(NetDelay, amask, s_local_crc);
+  znet_enter_playing(NetDelay, amask);
 }
 
 void ZNetSendChatFromGUI(void) {
-  if (ZNetChatInput[0] == '\0') return;
+  if (!ZNetChatInput[0]) return;
   if (ZNetState == ZNET_STATE_LOBBY || ZNetState == ZNET_STATE_PLAYING) {
-    znet_send_chat(ZNetChatInput);
-    znet_push_chat(ZNetIsHost ? 1 : 2, ZNetChatInput);
+    znet_send_chat_pkt((int)ZNetLocalSlot + 1, ZNetChatInput, -1);
+    znet_push_chat((int)ZNetLocalSlot + 1, ZNetChatInput);
   } else {
     znet_push_chat(0, "NOT IN A ROOM");
   }
@@ -1023,6 +1211,16 @@ void ZNetOpenInGameChat(void) {
   ZNetChatInput[0] = '\0';
   ZNetChatOpen = 1;
 }
+
+void ZNetNotifyReset(void) {
+  if (!ZNetActive || ZNetState != ZNET_STATE_PLAYING || s_in_remote_reset) return;
+  znet_send_4byte(ZNET_PKT_RESET, (uint8_t)(ZNetLocalSlot + 1), -1);
+  znet_reset_rings();
+  ZNetColdReset();
+}
+
+void ZNetBeginRemoteReset(void) { s_in_remote_reset = 1; }
+void ZNetEndRemoteReset(void)   { s_in_remote_reset = 0; }
 
 void ZNetColdReset(void) {
 #ifndef ZNET_STANDALONE
@@ -1046,13 +1244,13 @@ void ZNetPollGUI(void) {
     znet_drain_packets();
     if (ZNetState == ZNET_STATE_CONNECTING) {
       if ((uint32_t)(now - s_last_tx_ms) >= ZNET_HEARTBEAT_MS) {
-        znet_send_handshake(ZNET_PKT_HELLO, 0);
+        znet_send_handshake_to(s_peers[0].ip, s_peers[0].port, ZNET_PKT_HELLO, 0);
         s_last_tx_ms = now;
       }
-      if ((uint32_t)(now - s_last_rx_ms) >= ZNET_TIMEOUT_MS) {
+      if ((uint32_t)(now - s_peers[0].last_rx_ms) >= ZNET_TIMEOUT_MS) {
         znet_sock_close();
         ZNetState = ZNET_STATE_IDLE;
-        s_have_peer = 0;
+        memset(s_peers, 0, sizeof(s_peers));
         znet_set_status("CONNECTION TIMED OUT");
       }
     }
@@ -1062,7 +1260,7 @@ void ZNetPollGUI(void) {
   if (ZNetState == ZNET_STATE_LOBBY) {
     znet_drain_packets();
     if ((uint32_t)(now - s_last_hb_ms) >= ZNET_HEARTBEAT_MS) {
-      znet_send_lobby();
+      znet_send_lobby_broadcast();
       s_last_hb_ms = now;
     }
   }
@@ -1070,111 +1268,106 @@ void ZNetPollGUI(void) {
 
 void ZNetTickGUI(void) {
   uint32_t now;
-  if (!ZNetActive || ZNetState != ZNET_STATE_PLAYING)
-    return;
-
+  if (!ZNetActive || ZNetState != ZNET_STATE_PLAYING) return;
   now = znet_now_ms();
   if (!s_local_in_menu || (uint32_t)(now - s_last_hb_ms) >= ZNET_HEARTBEAT_MS) {
     s_local_in_menu = 1;
-    znet_send_menu_state(1);
+    znet_send_4byte(ZNET_PKT_MENU, (uint8_t)(1u | (((int)ZNetLocalSlot + 1) << 1)), -1);
     s_last_hb_ms = now;
   }
   znet_drain_packets();
 }
 
-void ZNetProcessFrame(unsigned int *joyA, unsigned int *joyB) {
+void ZNetProcessFrame(void) {
   uint32_t send_frame;
   uint16_t local_pad;
-  znet_slot_t *ls, *rs;
-  uint16_t p1_pad, p2_pad;
+  znet_frame_t *sl;
   uint32_t now;
 
-  if (!ZNetActive || ZNetState != ZNET_STATE_PLAYING)
-    return;
+  if (!ZNetActive || ZNetState != ZNET_STATE_PLAYING) return;
 
   if (s_local_in_menu) {
     s_local_in_menu = 0;
-    znet_send_menu_state(0);
+    znet_send_4byte(ZNET_PKT_MENU, (uint8_t)((((int)ZNetLocalSlot + 1) << 1)), -1);
   }
 
   EMUPause = 0;
 
   if (ZNetChatOpen) {
     znet_poll_ingame_chat();
-    local_pad = 0; /* Don't move character while typing in chat */
+    local_pad = 0;
   } else {
-    local_pad = (uint16_t)((*joyA) >> 16);
+    local_pad = (uint16_t)(JoyAOrig >> 16);
   }
 
   send_frame = s_frame + (uint32_t)s_delay;
-
-  ls = &s_local_ring[send_frame & ZNET_RING_MASK];
-  ls->frame = send_frame;
-  ls->pad = local_pad;
-  ls->valid = 1;
-  ls->has_chk = 0;
-  ls->chk = 0;
+  sl = &s_ring[send_frame & ZNET_RING_MASK];
+  if (sl->frame != send_frame) {
+    memset(sl, 0, sizeof(*sl));
+    sl->frame = send_frame;
+  }
+  sl->pads[ZNetLocalSlot] = local_pad;
+  sl->valid_mask |= (uint8_t)(1u << ZNetLocalSlot);
 
   if (send_frame > 0 && (send_frame % ZNET_CHECKSUM_INT) == 0) {
     uint32_t chk = znet_compute_checksum();
-    ls->has_chk = 1;
-    ls->chk = chk;
+    sl->has_chk = 1;
+    sl->chk = chk;
     s_last_chk_frame = send_frame;
     s_last_chk_val = chk;
-    if (s_remote_chk_frame == send_frame) {
-      znet_check_desync(send_frame, s_last_chk_val, s_remote_chk_val);
-    }
+    if (s_remote_chk_frame == send_frame) znet_check_desync(s_last_chk_val, s_remote_chk_val);
   }
 
-  znet_send_input(send_frame);
+  if (ZNetIsHost) znet_send_host_input5(send_frame);
+  else            znet_send_client_input(send_frame);
   s_last_tx_ms = znet_now_ms();
 
   znet_drain_packets();
-  if (!ZNetActive) return;
+  if (!ZNetActive || ZNetNeedReset) return;
 
-  rs = &s_remote_ring[s_frame & ZNET_RING_MASK];
-  while (!rs->valid || rs->frame != s_frame) {
+  while (!znet_all_frame_ready(s_frame)) {
+    int in_menu = znet_any_peer_in_menu();
+    uint32_t limit = in_menu ? ZNET_MENU_TIMEOUT_MS : ZNET_TIMEOUT_MS;
+    int i;
+
     znet_idle_wait();
     znet_drain_packets();
-    if (!ZNetActive) return;
+    if (!ZNetActive || ZNetNeedReset) return;
 
     now = znet_now_ms();
-    if (s_peer_in_menu) {
+    if (in_menu) {
       MessageOn = 120;
     } else if ((uint32_t)(now - s_last_tx_ms) >= ZNET_RESEND_MS) {
-      znet_send_input(send_frame);
+      if (ZNetIsHost) znet_send_host_input5(send_frame);
+      else            znet_send_client_input(send_frame);
       s_last_tx_ms = now;
     }
-    if ((uint32_t)(now - s_last_rx_ms) >= ZNET_TIMEOUT_MS) {
-      znet_sock_close();
-      ZNetActive = 0;
-      ZNetState = ZNET_STATE_IDLE;
-      ZNetChatOpen = 0;
-      s_have_peer = 0;
-      znet_set_status("PEER TIMED OUT");
-      znet_show_osd("NETPLAY - PEER TIMED OUT", 240);
+
+    if (ZNetIsHost) {
+      for (i = 1; i < ZNET_MAX_PLAYERS; i++) {
+        if (!s_peers[i].connected) continue;
+        if ((uint32_t)(now - s_peers[i].last_rx_ms) >= limit) {
+          znet_drop_peer(i, now);
+          if (!ZNetActive) return;
+        }
+      }
+    } else if ((uint32_t)(now - s_peers[0].last_rx_ms) >= limit) {
+      znet_drop_peer(0, now);
       return;
     }
-    rs = &s_remote_ring[s_frame & ZNET_RING_MASK];
   }
 
-  ls = &s_local_ring[s_frame & ZNET_RING_MASK];
-  if (ls->valid && ls->frame == s_frame && ls->has_chk &&
-      rs->has_chk && rs->frame == s_frame) {
-    znet_check_desync(s_frame, ls->chk, rs->chk);
-  }
-
+  /* Host broadcasts final complete frame bundle so late clients never stall */
   if (ZNetIsHost) {
-    p1_pad = ls->pad;
-    p2_pad = rs->pad;
-  } else {
-    p1_pad = rs->pad;
-    p2_pad = ls->pad;
+    znet_send_host_input5(s_frame);
   }
 
-  *joyA = ((uint32_t)p1_pad << 16) | 0x00008000u;
-  *joyB = ((uint32_t)p2_pad << 16) | 0x00008000u;
-
+  sl = &s_ring[s_frame & ZNET_RING_MASK];
+  JoyAOrig = ((uint32_t)sl->pads[0] << 16) | 0x00008000u;
+  JoyBOrig = ((uint32_t)sl->pads[1] << 16) | 0x00008000u;
+  JoyCOrig = ((uint32_t)sl->pads[2] << 16) | 0x00008000u;
+  JoyDOrig = ((uint32_t)sl->pads[3] << 16) | 0x00008000u;
+  JoyEOrig = ((uint32_t)sl->pads[4] << 16) | 0x00008000u;
   s_frame++;
 }
 

@@ -477,6 +477,9 @@ NEWSYM GUIDoReset
     popad
 
     ; reset the snes
+    pushad
+    call ZNetNotifyReset
+    popad
     call init65816
     pushad
     call procexecloop
