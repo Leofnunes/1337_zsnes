@@ -596,7 +596,6 @@ static int znet_sock_open(uint16_t bind_port) {
   struct sockaddr_in addr;
   int nonblock = 1;
   int opt = 1;
-  int bufsize = 32768;
   if (!znet_sock_init()) return 0;
   if (s_sock >= 0) { closesocket(s_sock); s_sock = -1; }
   s_sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -604,9 +603,9 @@ static int znet_sock_open(uint16_t bind_port) {
     znet_copy_safe(s_init_err, sizeof(s_init_err), "SOCKET OPEN FAILED");
     return 0;
   }
+  /* Note: do NOT call SO_RCVBUF/SO_SNDBUF on Watt-32 UDP sockets before bind();
+   * Watt-32 allocates its own recv_buf pool inside _UDP_listen() during bind(). */
   setsockopt(s_sock, SOL_SOCKET, SO_REUSEADDR, (const char *)&opt, sizeof(opt));
-  setsockopt(s_sock, SOL_SOCKET, SO_RCVBUF, (const char *)&bufsize, sizeof(bufsize));
-  setsockopt(s_sock, SOL_SOCKET, SO_SNDBUF, (const char *)&bufsize, sizeof(bufsize));
   memset(&addr, 0, sizeof(addr));
   addr.sin_family = AF_INET;
   addr.sin_addr.s_addr = htonl(INADDR_ANY);
