@@ -43,6 +43,7 @@ void ZNetStop(void);
 void ZNetDelayDec(void);
 void ZNetDelayInc(void);
 void ZNetPollGUI(void);
+void ZNetTickGUI(void);
 void ZNetColdReset(void);
 
 /* Called once per emulated frame right after ReadInputDevice (and ProcessMovies) */

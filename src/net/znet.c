@@ -20,7 +20,7 @@ Lightweight, portable UDP lockstep netplay protocol for ZSNES.
 #define ZNET_RING_MASK     (ZNET_RING_SIZE - 1)
 #define ZNET_MAX_DELAY     8
 #define ZNET_DEFAULT_PORT  7845
-#define ZNET_TIMEOUT_MS    5000u
+#define ZNET_TIMEOUT_MS    10000u
 #define ZNET_RESEND_MS     16u
 #define ZNET_HELLO_MS      250u
 #define ZNET_CHECKSUM_INT  60u      /* Verify WRAM checksum every 60 frames */
@@ -30,6 +30,7 @@ Lightweight, portable UDP lockstep netplay protocol for ZSNES.
 #define ZNET_PKT_REJECT    3
 #define ZNET_PKT_INPUT     4
 #define ZNET_PKT_BYE       5
+#define ZNET_PKT_MENU      6
 
 #define ZNET_REJ_ROM_CRC   1
 #define ZNET_REJ_VERSION   2
@@ -97,6 +98,9 @@ static uint32_t s_peer_ip = 0;       /* network byte order */
 static uint16_t s_peer_port = 0;     /* host byte order */
 static uint32_t s_last_rx_ms = 0;
 static uint32_t s_last_tx_ms = 0;
+static uint32_t s_last_menu_ms = 0;
+static uint8_t  s_local_in_menu = 0;
+static uint8_t  s_peer_in_menu = 0;
 static uint8_t  s_have_peer = 0;
 static uint32_t s_last_chk_frame = 0;
 static uint32_t s_last_chk_val = 0;
@@ -350,6 +354,15 @@ static void znet_send_bye(void) {
   znet_sock_send(s_peer_ip, s_peer_port, pkt, ZNET_BYE_LEN);
 }
 
+static void znet_send_menu_state(uint8_t in_menu) {
+  uint8_t pkt[ZNET_BYE_LEN];
+  if (!s_have_peer) return;
+  wr16(pkt + 0, ZNET_MAGIC);
+  pkt[2] = ZNET_PKT_MENU;
+  pkt[3] = in_menu ? 1 : 0;
+  znet_sock_send(s_peer_ip, s_peer_port, pkt, ZNET_BYE_LEN);
+}
+
 static void znet_send_input(uint32_t frame) {
   uint8_t pkt[ZNET_INPUT_LEN];
   uint32_t f;
@@ -395,6 +408,9 @@ static void znet_reset_rings(void) {
   s_last_chk_val = 0;
   s_remote_chk_frame = 0;
   s_remote_chk_val = 0;
+  s_local_in_menu = 0;
+  s_peer_in_menu = 0;
+  s_last_menu_ms = 0;
 
   /* Pre-seed delay window (frames 0..s_delay-1) with neutral inputs */
   for (i = 0; i < (uint32_t)s_delay; i++) {
@@ -457,8 +473,29 @@ static void znet_drain_packets(void) {
         ZNetActive = 0;
         ZNetState = ZNET_STATE_IDLE;
         s_have_peer = 0;
+        s_peer_in_menu = 0;
         znet_set_status("PEER DISCONNECTED");
-        znet_show_osd("NETPLAY: PEER DISCONNECTED", 240);
+        znet_show_osd("NETPLAY - PEER DISCONNECTED", 240);
+      }
+      continue;
+    }
+
+    if (type == ZNET_PKT_MENU) {
+      if (ZNetState == ZNET_STATE_CONNECTED &&
+          src_ip == s_peer_ip && src_port == s_peer_port) {
+        uint8_t peer_menu = buf[3] ? 1 : 0;
+        s_last_rx_ms = now;
+        if (peer_menu && !s_peer_in_menu) {
+          const char *msg = ZNetIsHost ? "P2 IN MENU" : "P1 IN MENU";
+          s_peer_in_menu = 1;
+          znet_set_status(msg);
+          znet_show_osd(msg, 300);
+        } else if (!peer_menu && s_peer_in_menu) {
+          const char *msg = ZNetIsHost ? "P2 RESUMED" : "P1 RESUMED";
+          s_peer_in_menu = 0;
+          znet_set_status(ZNetIsHost ? "CONNECTED - P1 HOST" : "CONNECTED - P2 CLIENT");
+          znet_show_osd(msg, 120);
+        }
       }
       continue;
     }
@@ -502,8 +539,8 @@ static void znet_drain_packets(void) {
       ZNetNeedReset = 1;
       s_last_rx_ms = now;
       s_last_tx_ms = now;
-      znet_set_status("CONNECTED (P1 HOST)");
-      znet_show_osd("NETPLAY CONNECTED (P1)", 180);
+      znet_set_status("CONNECTED - P1 HOST");
+      znet_show_osd("NETPLAY CONNECTED - P1", 180);
       continue;
     }
 
@@ -531,8 +568,8 @@ static void znet_drain_packets(void) {
         ZNetNeedReset = 1;
         s_last_rx_ms = now;
         s_last_tx_ms = now;
-        znet_set_status("CONNECTED (P2 CLIENT)");
-        znet_show_osd("NETPLAY CONNECTED (P2)", 180);
+        znet_set_status("CONNECTED - P2 CLIENT");
+        znet_show_osd("NETPLAY CONNECTED - P2", 180);
         continue;
       }
     }
@@ -544,6 +581,11 @@ static void znet_drain_packets(void) {
       int k;
       if (src_ip != s_peer_ip || src_port != s_peer_port) continue;
       s_last_rx_ms = now;
+      if (s_peer_in_menu) {
+        s_peer_in_menu = 0;
+        znet_set_status(ZNetIsHost ? "CONNECTED - P1 HOST" : "CONNECTED - P2 CLIENT");
+        znet_show_osd(ZNetIsHost ? "P2 RESUMED" : "P1 RESUMED", 120);
+      }
       flags = buf[3];
       f = rd32(buf + 4);
       chk = rd32(buf + 14);
@@ -655,6 +697,8 @@ void ZNetStop(void) {
   ZNetNeedReset = 0;
   s_have_peer = 0;
   s_desynced = 0;
+  s_local_in_menu = 0;
+  s_peer_in_menu = 0;
   znet_set_status("IDLE");
 }
 
@@ -701,6 +745,20 @@ void ZNetPollGUI(void) {
   }
 }
 
+void ZNetTickGUI(void) {
+  uint32_t now;
+  if (!ZNetActive || ZNetState != ZNET_STATE_CONNECTED)
+    return;
+
+  now = znet_now_ms();
+  if (!s_local_in_menu || (uint32_t)(now - s_last_menu_ms) >= ZNET_HELLO_MS) {
+    s_local_in_menu = 1;
+    znet_send_menu_state(1);
+    s_last_menu_ms = now;
+  }
+  znet_drain_packets();
+}
+
 void ZNetProcessFrame(unsigned int *joyA, unsigned int *joyB) {
   uint32_t send_frame;
   uint16_t local_pad;
@@ -710,6 +768,12 @@ void ZNetProcessFrame(unsigned int *joyA, unsigned int *joyB) {
 
   if (!ZNetActive || ZNetState != ZNET_STATE_CONNECTED)
     return;
+
+  /* Notify peer immediately if we just closed the GUI menu */
+  if (s_local_in_menu) {
+    s_local_in_menu = 0;
+    znet_send_menu_state(0);
+  }
 
   /* Prevent pausing from breaking lockstep */
   EMUPause = 0;
@@ -751,7 +815,10 @@ void ZNetProcessFrame(unsigned int *joyA, unsigned int *joyB) {
     if (!ZNetActive) return;
 
     now = znet_now_ms();
-    if ((uint32_t)(now - s_last_tx_ms) >= ZNET_RESEND_MS) {
+    if (s_peer_in_menu) {
+      /* Keep waiting without disconnecting while peer keeps sending menu heartbeats */
+      MessageOn = 120;
+    } else if ((uint32_t)(now - s_last_tx_ms) >= ZNET_RESEND_MS) {
       znet_send_input(send_frame);
       s_last_tx_ms = now;
     }
@@ -761,7 +828,7 @@ void ZNetProcessFrame(unsigned int *joyA, unsigned int *joyB) {
       ZNetState = ZNET_STATE_IDLE;
       s_have_peer = 0;
       znet_set_status("PEER TIMED OUT");
-      znet_show_osd("NETPLAY: PEER TIMED OUT", 240);
+      znet_show_osd("NETPLAY - PEER TIMED OUT", 240);
       return;
     }
     rs = &s_remote_ring[s_frame & ZNET_RING_MASK];

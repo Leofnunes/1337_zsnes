@@ -124,7 +124,7 @@ EXTSYM GUIJT_currentviewloc,GUIJT_currentcursloc,GUIJT_entries,ScreenShotFormat
 EXTSYM GUIJT_offset,GUIJT_viewable,GUIGenericJumpTo,SSAutoFire,SSPause
 EXTSYM ZNetActive,ZNetState,ZNetIsHost,ZNetNeedReset,ZNetStatusText
 EXTSYM NetIP,NetPort,NetDelay,ZNetHost,ZNetJoin,ZNetStop
-EXTSYM ZNetDelayDec,ZNetDelayInc,ZNetPollGUI,ZNetColdReset
+EXTSYM ZNetDelayDec,ZNetDelayInc,ZNetPollGUI,ZNetTickGUI,ZNetColdReset
 
 %ifdef __UNIXSDL__
 EXTSYM numlockptr
@@ -1057,6 +1057,9 @@ NEWSYM StartGUI
   mov dword[GUIEditStringLTxt],16
 .noblink
 
+  pushad
+  call ZNetTickGUI
+  popad
   call DisplayBoxes
 
   cmp dword[GUIEditStringLstb],1
