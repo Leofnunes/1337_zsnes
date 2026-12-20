@@ -23,9 +23,11 @@ Modern SNES emulators have long dropped MS-DOS support, leaving retro PCs, Windo
   - Fast 32-bit aligned LFB software scaler (`DosBlitVesa2Scaled16` using precomputed X/Y lookup tables, cached scanlines up to `4096px` wide, and `rep movsl` in `ES`), preserving triple buffering (`Triplebufen`) and 15-bit VBE mode color conversion (`ConvertToAFormat`).
 - **5 Aspect Ratios in DOS:** Unlocked `STRETCH`, `4:3`, `8:7`, `16:10`, and `16:9` (`Keep4_3Ratio`, hotkey `R` in the Video Filters tab) for scaled DOS modes with clean black pillarbox/letterbox borders.
 - **Sound Blaster IRQ & DMA Hardening:** Fixed swapped `0Ch`/`0D8h` DMA flip-flop clear ports in `GetCDMAPos`, added `sb_in_proc` re-entrancy guard and `fnsave`/`frstor` FPU/MMX protection around `ProcessSoundBuffer`, and expanded Sound Blaster DMA half-buffer sizes (`BufferSize`/`BufferSizes`) for smoother playback.
+- **Native DOS UDP Netplay (Watt-32):** Built-in 5-player UDP Netplay over Packet Drivers (`INT 60h` + `WATTCP.CFG`), full cross-play with Windows (`zsnesw.exe`), in-game `T` chat, and clean exit (`BYE`) on shutdown.
 
 ### Windows (`zsnesw.exe`)
-- **Modern Widescreen, Netbook, Ultrawide & 5K2K Resolutions:** Fixed DirectDraw crashes/failures above `1024x768` and expanded presets up to `5120x2160` (`NumVideoModes = 127`, including `1024x600`, `1152x864`, `1360x768`, `1366x768`, `1440x900`, `1600x900`, `1680x1050`, `1920x1080`, `1920x1200`, `2048x1152`, `2560x1080`, `2560x1440`, `2560x1600`, `3440x1440`, `3840x1080`, `3840x1600`, `3840x2160`, `5120x1440`, `5120x2160`), plus `CUSTOM` resolution bounds up to `7680x4320`.
+- **Selectable Video Renderer (`RENDER` Tab) & Clean Exit:** Choose between **DirectDraw 7** (low RAM footprint ~64 MB, ideal for Win9x/retro rigs) and **OpenGL** (hardware scaling + optional Bilinear Filter) with an in-GUI `RESTART NOW` prompt, plus clean Alt+Tab handling and proper Alt+F4 process termination (`WM_CLOSE`/`WM_DESTROY`/`WM_QUIT`).
+- **Redesigned `RESOLUTION` Tab & Viewport-Aligned Scanlines:** Unified resolution list (`Windowed`, `Borderless FS`, `Fullscreen`, and `Allow Filters` controls) up to `5120x2160` (`NumVideoModes = 127`) and `CUSTOM` up to `7680x4320`, with properly aligned scanlines across all windowed and fullscreen sizes.
 - **5 Aspect Ratio Modes:** Replaced the binary 4:3 checkbox with `STRETCH`, `4:3`, `8:7`, `16:10`, and `16:9` in the Video Filters UI and `Keep4_3Ratio` config (hotkey `R`).
 - **Windows 98SE & Modern Windows Compatibility:**
   - Runtime shims (`src/win/lib.c`) for GCC 13 `libstdc++` gthr/condition-variable imports (`GetThreadId`, `TryEnterCriticalSection`, `InitializeConditionVariable`, `SleepConditionVariableCS`, `WakeConditionVariable`, `WakeAllConditionVariable`) so `zsnesw.exe` runs natively on **Windows 98SE / XP** with zero Vista+ `KERNEL32.dll` IAT dependencies.
@@ -35,7 +37,8 @@ Modern SNES emulators have long dropped MS-DOS support, leaving retro PCs, Windo
   - Fixed DirectSound ring buffer wrap-around copy, expanded buffer sizing (~`250 ms`) with `45 ms` cushion above `WritePos`, and added `DSBSTATUS_BUFFERLOST` recovery.
 
 ### Core & Toolchain Modernization
-- **DSP MMX Safety:** Added missing `emms` in `DSPInterpolate_8` (`src/cpu/dspproc.asm`) so `8-point` MMX interpolation never corrupts the x87 FPU stack.
+- **DSP Accuracy & MMX Safety:** Fixed DSP echo FIR sign/accumulation and PMON pitch modulation interpolation, fixed `LPFstereo` buffer overrun, added calibrated **SNES RC** hardware-matched low-pass rolloff, and added missing `emms` in `DSPInterpolate_8` (`src/cpu/dspproc.asm`).
+- **5-Player Cross-Platform LAN / UDP Netplay (DOS ↔ Windows):** Deterministic star-topology UDP lockstep (`P1` Host + `P2..P5` Clients, Winsock 1.1 on Win32 / Watt-32 on DOS) featuring a pre-game Lobby with ROM/CRC32/region verification, `READY`/`START`, Lobby & in-game `T` chat, automatic Multitap (`3..5P`), synced cold Reset, and menu-open heartbeats (`5 min` idle limit).
 - **Save State & Reset Hardening:** Hardened pointer provenance in `zstate.c` (`memcpyinc`/`memcpyrinc`, SA-1 `IRAM - 0x3000` pointer arithmetic) and `initc.c` so GCC 12/13 at `-O3` (`-fno-strict-aliasing`) never miscompiles Save States (`F2`/`F4`) or Rewind.
 - **Reproducible Cross-Compilation:** Compiles cleanly on Linux/WSL using `i686-w64-mingw32-gcc` (Win32), `i586-pc-msdosdjgpp-gcc` (DOS), and NASM (`src/makefile.ms`).
 
@@ -47,7 +50,7 @@ Both binaries can be built via [build.sh](build.sh) (Linux / WSL Ubuntu) or [bui
 
 The build scripts expect the cross-toolchains under `/root/zsnes_env` inside WSL/Linux:
 - **Win32:** `i686-w64-mingw32-gcc` / `g++` + zlib/libpng in `/root/zsnes_env/mingw32-prefix`
-- **DOS:** DJGPP (`i586-pc-msdosdjgpp-gcc` / `g++`) in `/root/zsnes_env/djgpp/bin` + zlib/libpng in `/root/zsnes_env/djgpp-deps`
+- **DOS:** DJGPP (`i586-pc-msdosdjgpp-gcc` / `g++`) in `/root/zsnes_env/djgpp/bin` + zlib/libpng/`libwatt.a` (Watt-32) in `/root/zsnes_env/djgpp-deps`
 - **Assembler:** `nasm`
 
 ```bat
