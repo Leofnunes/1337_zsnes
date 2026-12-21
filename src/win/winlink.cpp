@@ -339,6 +339,183 @@ static BOOL EnsureDirectDrawSurfaces();
 static void RestoreOpenGLDisplayMode();
 static BOOL ApplyOpenGLDisplayMode(DWORD width, DWORD height);
 
+// Win98SE-safe multi-monitor helpers (resolved dynamically from user32.dll, zero IAT imports)
+typedef HANDLE Z_HMONITOR;
+typedef struct _Z_MONITORINFO {
+   DWORD cbSize;
+   RECT  rcMonitor;
+   RECT  rcWork;
+   DWORD dwFlags;
+} Z_MONITORINFO;
+typedef BOOL (CALLBACK *PFN_MonEnumProc)(Z_HMONITOR, HDC, LPRECT, LPARAM);
+typedef Z_HMONITOR (WINAPI *PFN_MonitorFromWindow)(HWND, DWORD);
+typedef BOOL (WINAPI *PFN_GetMonitorInfoA)(Z_HMONITOR, Z_MONITORINFO *);
+typedef BOOL (WINAPI *PFN_EnumDisplayMonitors)(HDC, LPCRECT, PFN_MonEnumProc, LPARAM);
+
+static PFN_MonitorFromWindow pMonitorFromWindow = NULL;
+static PFN_GetMonitorInfoA pGetMonitorInfoA = NULL;
+static PFN_EnumDisplayMonitors pEnumDisplayMonitors = NULL;
+static BOOL s_monProcsLoaded = FALSE;
+static RECT s_lastMonRect = { 0, 0, 0, 0 };
+
+static void EnsureMonitorProcs()
+{
+   if (s_monProcsLoaded) return;
+   s_monProcsLoaded = TRUE;
+   HMODULE hUser32 = GetModuleHandle("user32.dll");
+   if (hUser32)
+   {
+      pMonitorFromWindow = (PFN_MonitorFromWindow)GetProcAddress(hUser32, "MonitorFromWindow");
+      pGetMonitorInfoA = (PFN_GetMonitorInfoA)GetProcAddress(hUser32, "GetMonitorInfoA");
+      pEnumDisplayMonitors = (PFN_EnumDisplayMonitors)GetProcAddress(hUser32, "EnumDisplayMonitors");
+   }
+}
+
+static void GetVirtualScreenRect(RECT *rc)
+{
+   int vx = GetSystemMetrics(76); // SM_XVIRTUALSCREEN
+   int vy = GetSystemMetrics(77); // SM_YVIRTUALSCREEN
+   int vw = GetSystemMetrics(78); // SM_CXVIRTUALSCREEN
+   int vh = GetSystemMetrics(79); // SM_CYVIRTUALSCREEN
+   if (vw > 0 && vh > 0)
+   {
+      rc->left = vx;
+      rc->top = vy;
+      rc->right = vx + vw;
+      rc->bottom = vy + vh;
+   }
+   else
+   {
+      rc->left = 0;
+      rc->top = 0;
+      rc->right = GetSystemMetrics(SM_CXSCREEN);
+      rc->bottom = GetSystemMetrics(SM_CYSCREEN);
+   }
+}
+
+static void ClampWindowToVirtualScreen(int *px, int *py, int w, int h)
+{
+   RECT vrc;
+   GetVirtualScreenRect(&vrc);
+   if (*px < vrc.left) *px = vrc.left;
+   if (*px > vrc.right - w) *px = vrc.right - w;
+   if (*py < vrc.top) *py = vrc.top;
+   if (*py > vrc.bottom - h) *py = vrc.bottom - h;
+   if (*px < vrc.left) *px = vrc.left;
+   if (*py < vrc.top) *py = vrc.top;
+}
+
+static void GetCurrentMonitorRect(HWND hwnd, RECT *outRc)
+{
+   EnsureMonitorProcs();
+   if (pMonitorFromWindow && pGetMonitorInfoA && hwnd)
+   {
+      Z_HMONITOR hMon = pMonitorFromWindow(hwnd, 2 /* MONITOR_DEFAULTTONEAREST */);
+      if (hMon)
+      {
+         Z_MONITORINFO mi;
+         ZeroMemory(&mi, sizeof(mi));
+         mi.cbSize = sizeof(mi);
+         if (pGetMonitorInfoA(hMon, &mi))
+         {
+            *outRc = mi.rcMonitor;
+            return;
+         }
+      }
+   }
+   outRc->left = 0;
+   outRc->top = 0;
+   outRc->right = GetSystemMetrics(SM_CXSCREEN);
+   outRc->bottom = GetSystemMetrics(SM_CYSCREEN);
+}
+
+typedef struct _Z_MONLIST {
+   RECT rects[16];
+   int  count;
+} Z_MONLIST;
+
+static BOOL CALLBACK ZMonEnumCb(Z_HMONITOR hMon, HDC hdc, LPRECT lprc, LPARAM dwData)
+{
+   (void)hMon; (void)hdc;
+   Z_MONLIST *list = (Z_MONLIST *)dwData;
+   if (lprc && list->count < 16)
+   {
+      list->rects[list->count++] = *lprc;
+   }
+   return TRUE;
+}
+
+static BOOL inVideoReinit = FALSE;
+extern "C" {
+extern int X, Y;
+void clearwin();
+}
+extern BYTE BorderlessFS;
+
+static void MoveWindowToAdjacentMonitor(int dir)
+{
+   if (!hMainWindow) return;
+   EnsureMonitorProcs();
+   if (!pEnumDisplayMonitors) return;
+
+   Z_MONLIST list;
+   list.count = 0;
+   pEnumDisplayMonitors(NULL, NULL, ZMonEnumCb, (LPARAM)&list);
+   if (list.count <= 1) return;
+
+   // Sort monitors left-to-right (then top-to-bottom) for predictable Left/Right cycling
+   for (int i = 0; i < list.count - 1; i++)
+   {
+      for (int j = i + 1; j < list.count; j++)
+      {
+         if (list.rects[j].left < list.rects[i].left ||
+             (list.rects[j].left == list.rects[i].left && list.rects[j].top < list.rects[i].top))
+         {
+            RECT tmp = list.rects[i];
+            list.rects[i] = list.rects[j];
+            list.rects[j] = tmp;
+         }
+      }
+   }
+
+   RECT curMon;
+   GetCurrentMonitorRect(hMainWindow, &curMon);
+   int curIdx = 0;
+   for (int i = 0; i < list.count; i++)
+   {
+      if (EqualRect(&list.rects[i], &curMon)) { curIdx = i; break; }
+   }
+
+   int nextIdx = (curIdx + dir + list.count) % list.count;
+   RECT dst = list.rects[nextIdx];
+   int dstW = dst.right - dst.left;
+   int dstH = dst.bottom - dst.top;
+
+   BOOL prevReinit = inVideoReinit;
+   inVideoReinit = TRUE;
+   if (FullScreen == 1 && BorderlessFS == 1)
+   {
+      X = dst.left;
+      Y = dst.top;
+      s_lastMonRect = dst;
+      MoveWindow(hMainWindow, dst.left, dst.top, dstW, dstH, TRUE);
+      UpdateWinBlitRect(GetActiveHQMode());
+      clearwin();
+   }
+   else if (FullScreen == 0)
+   {
+      X = dst.left + (dstW - (int)WindowWidth) / 2;
+      Y = dst.top + (dstH - (int)WindowHeight) / 2;
+      ClampWindowToVirtualScreen(&X, &Y, (int)WindowWidth, (int)WindowHeight);
+      MainWindowX = X;
+      MainWindowY = Y;
+      s_lastMonRect = dst;
+      MoveWindow(hMainWindow, X, Y, WindowWidth, WindowHeight, TRUE);
+      UpdateWinBlitRect(GetActiveHQMode());
+   }
+   inVideoReinit = prevReinit;
+}
+
 typedef unsigned int ZGLenum;
 typedef int ZGLint;
 typedef int ZGLsizei;
@@ -408,7 +585,6 @@ static HMODULE hM_opengl32 = NULL;
 static BOOL GLActive = FALSE;
 static BOOL glClassRegistered = FALSE;
 static BOOL glChangedDisplayMode = FALSE;
-static BOOL inVideoReinit = FALSE;
 static HWND hGLWnd = NULL;
 static HDC hGLDC = NULL;
 static HGLRC hGLRC = NULL;
@@ -1016,10 +1192,47 @@ LRESULT CALLBACK Main_Proc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
       case WM_MOUSEMOVE:
          if (MouseInput && GUIOn2 && IsActivated) MouseInput->Acquire();
          break;
+      case WM_SYSKEYDOWN:
+         if ((wParam == VK_LEFT || wParam == VK_RIGHT) && (GetKeyState(VK_SHIFT) & 0x8000))
+         {
+            MoveWindowToAdjacentMonitor(wParam == VK_RIGHT ? 1 : -1);
+            return 0;
+         }
+         break;
       case WM_MOVE:
       case WM_SIZE:
-         if (FullScreen == 0 && SurfaceX != 0 && hMainWindow && !IsIconic(hMainWindow))
-            UpdateWinBlitRect(GetActiveHQMode());
+         if (!inVideoReinit && SurfaceX != 0 && hMainWindow && !IsIconic(hMainWindow))
+         {
+            if (FullScreen == 0)
+            {
+               RECT wr;
+               if (GetWindowRect(hMainWindow, &wr))
+               {
+                  X = wr.left;
+                  Y = wr.top;
+                  MainWindowX = X;
+                  MainWindowY = Y;
+               }
+               UpdateWinBlitRect(GetActiveHQMode());
+            }
+            else if (BorderlessFS == 1)
+            {
+               RECT curMon;
+               GetCurrentMonitorRect(hMainWindow, &curMon);
+               if (!EqualRect(&curMon, &s_lastMonRect))
+               {
+                  BOOL prevReinit = inVideoReinit;
+                  inVideoReinit = TRUE;
+                  s_lastMonRect = curMon;
+                  X = curMon.left;
+                  Y = curMon.top;
+                  MoveWindow(hMainWindow, curMon.left, curMon.top, curMon.right - curMon.left, curMon.bottom - curMon.top, TRUE);
+                  UpdateWinBlitRect(GetActiveHQMode());
+                  clearwin();
+                  inVideoReinit = prevReinit;
+               }
+            }
+         }
          break;
       case WM_PAINT:
          ValidateRect(hWnd,NULL);
@@ -1037,11 +1250,12 @@ LRESULT CALLBACK Main_Proc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
             {
                if (FullScreen == 1)
                {
-                  if (WinDisplayMode == 2 && !glChangedDisplayMode)
-                     ApplyOpenGLDisplayMode(WindowWidth, WindowHeight);
-                  int targetW = (WinDisplayMode == 2 && glChangedDisplayMode) ? (int)WindowWidth : GetSystemMetrics(SM_CXSCREEN);
-                  int targetH = (WinDisplayMode == 2 && glChangedDisplayMode) ? (int)WindowHeight : GetSystemMetrics(SM_CYSCREEN);
-                  MoveWindow(hMainWindow, 0, 0, targetW, targetH, TRUE);
+                  RECT monRc;
+                  GetCurrentMonitorRect(hMainWindow, &monRc);
+                  s_lastMonRect = monRc;
+                  int targetW = monRc.right - monRc.left;
+                  int targetH = monRc.bottom - monRc.top;
+                  MoveWindow(hMainWindow, monRc.left, monRc.top, targetW, targetH, TRUE);
                   UpdateWinBlitRect(GetActiveHQMode());
                }
             }
@@ -1876,8 +2090,10 @@ static void UpdateWinBlitRect(DWORD HQMode)
    {
      if (BorderlessFS == 1)
      {
-       int scrW = GetSystemMetrics(SM_CXSCREEN);
-       int scrH = GetSystemMetrics(SM_CYSCREEN);
+       RECT monRc;
+       GetCurrentMonitorRect(hMainWindow, &monRc);
+       int scrW = monRc.right - monRc.left;
+       int scrH = monRc.bottom - monRc.top;
        int targetW = (int)WindowWidth;
        int targetH = (int)WindowHeight;
        if (targetW <= 0 || targetH <= 0)
@@ -1898,8 +2114,8 @@ static void UpdateWinBlitRect(DWORD HQMode)
            targetH = scrH;
          }
        }
-       int left = (scrW - targetW) / 2;
-       int top  = (scrH - targetH) / 2;
+       int left = monRc.left + (scrW - targetW) / 2;
+       int top  = monRc.top  + (scrH - targetH) / 2;
        SetRect(&rcWindow, left, top, left + targetW, top + targetH);
      }
      else
@@ -2286,18 +2502,11 @@ static BOOL InitOpenGL(DWORD HQMode)
 
    if (FullScreen == 1)
    {
-      int scrW = GetSystemMetrics(SM_CXSCREEN);
-      int scrH = GetSystemMetrics(SM_CYSCREEN);
-      if (WinDisplayMode == 2 && ApplyOpenGLDisplayMode(WindowWidth, WindowHeight))
-      {
-         BorderlessFS = 0;
-         MoveWindow(hMainWindow, 0, 0, WindowWidth, WindowHeight, TRUE);
-      }
-      else
-      {
-         BorderlessFS = 1;
-         MoveWindow(hMainWindow, 0, 0, scrW, scrH, TRUE);
-      }
+      RECT monRc;
+      GetCurrentMonitorRect(hMainWindow, &monRc);
+      s_lastMonRect = monRc;
+      BorderlessFS = 1;
+      MoveWindow(hMainWindow, monRc.left, monRc.top, monRc.right - monRc.left, monRc.bottom - monRc.top, TRUE);
       CheckAlwaysOnTop();
    }
    else
@@ -3439,20 +3648,26 @@ void initwinvideo(void)
    {
       BOOL prevReinit = inVideoReinit;
       inVideoReinit = TRUE;
-      if (X<0)X=0;
-      if (X>(int)(GetSystemMetrics(SM_CXSCREEN) - WindowWidth)) X=(GetSystemMetrics(SM_CXSCREEN) - WindowWidth);
-      if (Y<0)Y=0;
-      if (Y>(int)(GetSystemMetrics(SM_CYSCREEN) - WindowHeight)) Y=(GetSystemMetrics(SM_CYSCREEN) - WindowHeight);
-
-      if (FullScreen==1) {X=0; Y=0;}
-
-      if (FullScreen==0 && newmode == 1) { X = MainWindowX; Y = MainWindowY; }
-         else if (FullScreen==0) { MainWindowX = X; MainWindowY = Y; }
-
-      if (FullScreen==1 && BorderlessFS==1 && newmode==0)
-         MoveWindow(hMainWindow, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), TRUE);
+      if (FullScreen==1)
+      {
+         RECT monRc;
+         GetCurrentMonitorRect(hMainWindow, &monRc);
+         s_lastMonRect = monRc;
+         X = monRc.left;
+         Y = monRc.top;
+         if (BorderlessFS==1 && newmode==0)
+            MoveWindow(hMainWindow, monRc.left, monRc.top, monRc.right - monRc.left, monRc.bottom - monRc.top, TRUE);
+         else
+            MoveWindow(hMainWindow, X, Y, WindowWidth, WindowHeight, TRUE);
+      }
       else
+      {
+         if (newmode == 1) { X = MainWindowX; Y = MainWindowY; }
+         ClampWindowToVirtualScreen(&X, &Y, (int)WindowWidth, (int)WindowHeight);
+         MainWindowX = X;
+         MainWindowY = Y;
          MoveWindow(hMainWindow, X, Y, WindowWidth, WindowHeight, TRUE);
+      }
 
       wndpl.length = sizeof(wndpl);
       GetWindowPlacement(hMainWindow, &wndpl);
@@ -3490,7 +3705,12 @@ void initwinvideo(void)
          CloseWindow(hMainWindow);
       }
 
-      if (SaveMainWindowPos == 1 && MainWindowX != -1 && FullScreen == 0) { X = MainWindowX; Y = MainWindowY; }
+      if (SaveMainWindowPos == 1 && MainWindowX != -1 && FullScreen == 0)
+      {
+         X = MainWindowX;
+         Y = MainWindowY;
+         ClampWindowToVirtualScreen(&X, &Y, (int)WindowWidth, (int)WindowHeight);
+      }
 
       hMainWindow = CreateWindow( "ZSNES", WinName, WS_VISIBLE|WS_POPUP,X,Y,  //WS_OVERLAPPED "ZSNES"
                                  WindowWidth,WindowHeight,NULL,NULL,hInst,NULL);
@@ -4725,10 +4945,7 @@ int GetMouseButton(void)
          Moving = 1;
          X += (int) MouseMoveX;
          Y += (int) MouseMoveY;
-         if (X < 0)X = 0;
-         if (X > (int)(GetSystemMetrics(SM_CXSCREEN) - WindowWidth)) X = (GetSystemMetrics(SM_CXSCREEN) - WindowWidth);
-         if (Y < 0)Y=0;
-         if (Y > (int)(GetSystemMetrics(SM_CYSCREEN) - WindowHeight)) Y = (GetSystemMetrics(SM_CYSCREEN) - WindowHeight);
+         ClampWindowToVirtualScreen(&X, &Y, (int)WindowWidth, (int)WindowHeight);
          InputRead();
          initwinvideo();
       }
