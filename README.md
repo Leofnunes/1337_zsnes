@@ -10,7 +10,7 @@ Modern SNES emulators have long dropped MS-DOS support, leaving retro PCs, Windo
 
 ### MS-DOS (`zsnes.exe`)
 - **60 FPS on Real Hardware (DOS / Win9x):** Fixed timer IRQ0 (`handler8h`) `EDX`/`ES` register clobbering around GCC-compiled `Game60hzcall`, fixed `SPCRAM[65536]` buffer sizing, and unified `-DNO_DEBUGGER` compilation flags across C/ASM/PSR targets.
-- **High-Resolution VESA 2.0 Scaled Modes (`19..36`):**
+- **High-Resolution VESA 2.0 Scaled Modes (`19..36`) & Viewport-Aligned Scanlines:**
   - Classic modes `0..18` (ModeQ, ModeX, `320x240`, `512x384`, `640x480`, `800x600x16B`, etc.) remain unchanged for purists and CRT setups.
   - Added scaled 16-bit VESA2 modes (`NumVideoModes = 37`) covering netbook, 4:3, 16:10, 16:9, and ultrawide monitors:
     - `19`: `800x600x16S VESA2`
@@ -20,13 +20,16 @@ Modern SNES emulators have long dropped MS-DOS support, leaving retro PCs, Windo
     - `23`: `1280x800x16 VESA2`
     - `24`: `1280x1024x16VESA2`
     - `25..36`: `1152x864`, `1360x768`, `1366x768`, `1440x900`, `1600x900`, `1600x1200`, `1680x1050`, `1920x1080`, `1920x1200`, `2560x1080`, `2560x1440`, `3440x1440`
-  - Fast 32-bit aligned LFB software scaler (`DosBlitVesa2Scaled16` using precomputed X/Y lookup tables, cached scanlines up to `4096px` wide, and `rep movsl` in `ES`), preserving triple buffering (`Triplebufen`) and 15-bit VBE mode color conversion (`ConvertToAFormat`).
+  - Fast 32-bit aligned LFB software scaler (`DosBlitVesa2Scaled16` using precomputed X/Y lookup tables, cached scanlines up to `4096px` wide, and `rep movsl` in `ES`), preserving triple buffering (`Triplebufen`) and 15-bit VBE mode color conversion (`ConvertToAFormat`), with SWAR 32-bit **25% / 50% / FULL** viewport-aligned scanlines.
 - **5 Aspect Ratios in DOS:** Unlocked `STRETCH`, `4:3`, `8:7`, `16:10`, and `16:9` (`Keep4_3Ratio`, hotkey `R` in the Video Filters tab) for scaled DOS modes with clean black pillarbox/letterbox borders.
 - **Sound Blaster IRQ & DMA Hardening:** Fixed swapped `0Ch`/`0D8h` DMA flip-flop clear ports in `GetCDMAPos`, added `sb_in_proc` re-entrancy guard and `fnsave`/`frstor` FPU/MMX protection around `ProcessSoundBuffer`, and expanded Sound Blaster DMA half-buffer sizes (`BufferSize`/`BufferSizes`) for smoother playback.
-- **Native DOS UDP Netplay (Watt-32):** Built-in 5-player UDP Netplay over Packet Drivers (`INT 60h` + `WATTCP.CFG`), full cross-play with Windows (`zsnesw.exe`), in-game `T` chat, and clean exit (`BYE`) on shutdown.
+- **Native DOS UDP Netplay (Watt-32) + Auto-DHCP:** Built-in 5-player UDP Netplay over Packet Drivers (`INT 60h`) with automatic DHCP/BOOTP when `WATTCP.CFG` is absent, local IP display on Host, LAN discovery (`SCAN LAN`), full cross-play with Windows (`zsnesw.exe`), in-game `T` chat, receive-only IMA ADPCM voice chat (`DOS: LISTEN ONLY [RX]`), and clean exit (`BYE`) on shutdown.
 
 ### Windows (`zsnesw.exe`)
-- **Selectable Video Renderer (`RENDER` Tab) & Clean Exit:** Choose between **DirectDraw 7** (low RAM footprint ~64 MB, ideal for Win9x/retro rigs) and **OpenGL** (hardware scaling + optional Bilinear Filter) with an in-GUI `RESTART NOW` prompt, plus clean Alt+Tab handling and proper Alt+F4 process termination (`WM_CLOSE`/`WM_DESTROY`/`WM_QUIT`).
+- **Selectable Video Renderer (`RENDER` Tab) & Clean Exit:** Choose between **DirectDraw 7** (low RAM footprint ~64 MB, ideal for Win9x/retro rigs) and **OpenGL** (hardware scaling + optional Bilinear Filter and **Integer Scaling**) with an in-GUI `RESTART NOW` prompt, plus clean Alt+Tab handling and proper Alt+F4 process termination (`WM_CLOSE`/`WM_DESTROY`/`WM_QUIT`).
+- **Dynamic XInput Support & Audio Output Device Selector:**
+  - Runtime-loaded **XInput** (`xinput1_4.dll` → `xinput1_3.dll` → `xinput9_1_0.dll`) with throttled hot-plug (1 Hz polling for disconnected slots), independent LT/RT triggers, dual sticks, and 10 buttons — zero extra IAT imports, keeping Win98SE compatibility intact.
+  - Dynamic DirectSound **`OUTPUT DEVICE:`** selector in the `SOUND CONFIG` window via `DirectSoundEnumerateA`.
 - **Redesigned `RESOLUTION` Tab & Viewport-Aligned Scanlines:** Unified resolution list (`Windowed`, `Borderless FS`, `Fullscreen`, and `Allow Filters` controls) up to `5120x2160` (`NumVideoModes = 127`) and `CUSTOM` up to `7680x4320`, with properly aligned scanlines across all windowed and fullscreen sizes.
 - **5 Aspect Ratio Modes:** Replaced the binary 4:3 checkbox with `STRETCH`, `4:3`, `8:7`, `16:10`, and `16:9` in the Video Filters UI and `Keep4_3Ratio` config (hotkey `R`).
 - **Windows 98SE & Modern Windows Compatibility:**
@@ -37,9 +40,10 @@ Modern SNES emulators have long dropped MS-DOS support, leaving retro PCs, Windo
   - Fixed DirectSound ring buffer wrap-around copy, expanded buffer sizing (~`250 ms`) with `45 ms` cushion above `WritePos`, and added `DSBSTATUS_BUFFERLOST` recovery.
 
 ### Core & Toolchain Modernization
+- **BPS / UPS / IPS Soft-Patching:** Native `.BPS` and `.UPS` patch decoders (including `.ZIP` auto-detection, CRC32 validation, and `maxromspace` bounds checks) alongside hardened `.IPS` support.
 - **DSP Accuracy & MMX Safety:** Fixed DSP echo FIR sign/accumulation and PMON pitch modulation interpolation, fixed `LPFstereo` buffer overrun, added calibrated **SNES RC** hardware-matched low-pass rolloff, and added missing `emms` in `DSPInterpolate_8` (`src/cpu/dspproc.asm`).
-- **5-Player Cross-Platform LAN / UDP Netplay (DOS ↔ Windows):** Deterministic star-topology UDP lockstep (`P1` Host + `P2..P5` Clients, Winsock 1.1 on Win32 / Watt-32 on DOS) featuring a pre-game Lobby with ROM/CRC32/region verification, `READY`/`START`, Lobby & in-game `T` chat, automatic Multitap (`3..5P`), synced cold Reset, and menu-open heartbeats (`5 min` idle limit).
-- **Save State & Reset Hardening:** Hardened pointer provenance in `zstate.c` (`memcpyinc`/`memcpyrinc`, SA-1 `IRAM - 0x3000` pointer arithmetic) and `initc.c` so GCC 12/13 at `-O3` (`-fno-strict-aliasing`) never miscompiles Save States (`F2`/`F4`) or Rewind.
+- **5-Player Cross-Platform LAN / UDP Netplay v2 & Voice Chat (DOS ↔ Windows):** Deterministic star-topology UDP lockstep (`P1` Host + `P2..P5` Clients, Winsock 1.1 on Win32 / Watt-32 on DOS) featuring a pre-game Lobby with ROM/CRC32/region verification, `READY`/`START`, **`SCAN LAN`** UDP broadcast discovery, live **`PING` (ms)** readout, on-demand zlib-compressed **`SYNC`** state resync, **8 kHz IMA ADPCM Voice Chat** (`PTT[V]` / VOX, WinMM mic selector + live meter on Windows, listen-only RX on DOS), Lobby & in-game `T` chat, automatic Multitap (`3..5P`), synced cold Reset, SRAM protection during Netplay, and menu-open heartbeats (`5 min` idle limit).
+- **Save State, ROM Header & Reset Hardening:** Hardened bounds checks in `zstate.c` (compressed save states, SuperFX registers) and `initc.c` (ROM header bounds), plus pointer provenance fixes so GCC 12/13 at `-O3` (`-fno-strict-aliasing`) never miscompiles Save States (`F2`/`F4`) or Rewind. Defaulted `SRAMSave5Sec = 1`.
 - **Reproducible Cross-Compilation:** Compiles cleanly on Linux/WSL using `i686-w64-mingw32-gcc` (Win32), `i586-pc-msdosdjgpp-gcc` (DOS), and NASM (`src/makefile.ms`).
 
 ---
