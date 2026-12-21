@@ -255,6 +255,7 @@ static uint16_t s_voice_tx_seq = 0;
 static int16_t  s_voice_enc_pred = 0;
 static uint8_t  s_voice_enc_idx = 0;
 static uint8_t  s_voice_vox_hold = 0;
+static uint32_t s_voice_gain_q8 = 1024u; /* 4.0x initial TX gain (range 1.0x..8.0x) */
 static uint32_t s_voice_last_rx_ms = 0;
 static uint8_t  s_voice_dos_locked = 0;
 static const uint32_t s_sound_rates[7] = { 8000u, 11025u, 22050u, 44100u, 16000u, 32000u, 48000u };
@@ -943,6 +944,7 @@ static void znet_voice_reset_rx(void) {
   s_voice_enc_pred = 0;
   s_voice_enc_idx = 0;
   s_voice_vox_hold = 0;
+  s_voice_gain_q8 = 1024u;
 }
 
 #if defined(__MSDOS__) && defined(WATT32) && !defined(ZNET_STANDALONE)
@@ -983,6 +985,8 @@ void ZNetVoiceMixInt16(short *buf, int total_samples, unsigned int sample_rate, 
   for (i = 0; i < frames; i++) {
     int32_t frac = (int32_t)(s_voice_phase & 0xFFFFu);
     int32_t v = (int32_t)s_voice_cur + ((((int32_t)s_voice_next - (int32_t)s_voice_cur) * frac) >> 16);
+    v <<= 1; /* 2x playback boost so voice cuts cleanly over SNES audio */
+    if (v > 32767) v = 32767; else if (v < -32768) v = -32768;
     if (stereo) {
       int32_t l = (int32_t)buf[i * 2] + v;
       int32_t r = (int32_t)buf[i * 2 + 1] + v;
@@ -1038,6 +1042,8 @@ void ZNetVoiceMixDOS(void) {
   for (i = 0; i < frames; i++) {
     int32_t frac = (int32_t)(s_voice_phase & 0xFFFFu);
     int32_t v = (int32_t)s_voice_cur + ((((int32_t)s_voice_next - (int32_t)s_voice_cur) * frac) >> 16);
+    v <<= 1; /* 2x playback boost so voice cuts cleanly over SNES audio */
+    if (v > 32767) v = 32767; else if (v < -32768) v = -32768;
     if (stereo) {
       DSPBuffer[i * 2]     += (int)v;
       DSPBuffer[i * 2 + 1] += (int)v;
@@ -1359,10 +1365,43 @@ static uint32_t znet_buf_hash(const uint8_t *data, uint32_t len) {
   return h;
 }
 
-static void znet_send_voice_pkt(const int16_t *pcm) {
+/* Pure-integer TX AGC + soft-limiter (target peak 12000, gain 1x..8x, zero float) */
+static int znet_voice_apply_agc(const int16_t *src, int16_t *dst, int count, int raw_peak) {
+  int i, out_peak = 0;
+  uint32_t gain;
+  if (raw_peak >= 160) {
+    uint32_t desired = (12000u * 256u) / (uint32_t)raw_peak;
+    if (desired < 256u) desired = 256u;
+    else if (desired > 2048u) desired = 2048u;
+    if (desired < s_voice_gain_q8) {
+      /* Fast attack: prevent clipping on sudden loud bursts */
+      s_voice_gain_q8 = desired;
+    } else {
+      /* Smooth release: bring quiet USB mics up to ~12000 peak */
+      s_voice_gain_q8 += (desired - s_voice_gain_q8) >> 2;
+    }
+  }
+  gain = s_voice_gain_q8;
+  for (i = 0; i < count; i++) {
+    int32_t x = ((int32_t)src[i] * (int32_t)gain) >> 8;
+    int32_t ax;
+    if (x > 24000) x = 24000 + ((x - 24000) >> 2);
+    else if (x < -24000) x = -24000 + ((x + 24000) >> 2);
+    if (x > 32767) x = 32767;
+    else if (x < -32768) x = -32768;
+    dst[i] = (int16_t)x;
+    ax = (x < 0) ? -x : x;
+    if (ax > out_peak) out_peak = ax;
+  }
+  return out_peak;
+}
+
+static void znet_send_voice_pkt(const int16_t *pcm, int raw_peak) {
   uint8_t pkt[ZNET_VOICE_PKT_LEN];
+  int16_t boosted[ZNET_VOICE_FRAME];
   int16_t init_pred = s_voice_enc_pred;
   uint8_t init_idx = s_voice_enc_idx;
+  znet_voice_apply_agc(pcm, boosted, ZNET_VOICE_FRAME, raw_peak);
   wr16(pkt + 0, ZNET_MAGIC);
   pkt[2] = ZNET_PKT_VOICE;
   pkt[3] = (uint8_t)(ZNetLocalSlot + 1);
@@ -1371,7 +1410,7 @@ static void znet_send_voice_pkt(const int16_t *pcm) {
   pkt[8] = init_idx;
   wr16(pkt + 9, (uint16_t)ZNET_VOICE_FRAME);
   pkt[11] = 0;
-  ZNetImaEncode(pcm, ZNET_VOICE_FRAME, pkt + ZNET_VOICE_HDR_LEN, &s_voice_enc_pred, &s_voice_enc_idx);
+  ZNetImaEncode(boosted, ZNET_VOICE_FRAME, pkt + ZNET_VOICE_HDR_LEN, &s_voice_enc_pred, &s_voice_enc_idx);
   znet_broadcast(pkt, ZNET_VOICE_PKT_LEN, -1);
 }
 
@@ -1417,10 +1456,15 @@ static void znet_voice_poll_capture(void) {
       }
       s_micTxFlag = (uint8_t)talk;
       if (talk && can_tx && nsamples == ZNET_VOICE_FRAME) {
-        znet_send_voice_pkt(s_micPcm[i]);
+        znet_send_voice_pkt(s_micPcm[i], peak);
       } else if (!talk) {
         s_voice_enc_pred = 0;
         s_voice_enc_idx = 0;
+      }
+      if (peak > 0) {
+        int disp_peak = (peak >= 160) ? ((peak * (int)s_voice_gain_q8) >> 8) : peak;
+        if (disp_peak > 32767) disp_peak = 32767;
+        if (disp_peak > s_micPeak) s_micPeak = disp_peak;
       }
       znet_mic_update_stat(talk);
       s_micHdr[i].dwFlags &= ~WHDR_DONE;
