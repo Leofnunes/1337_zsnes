@@ -123,7 +123,7 @@ EXTSYM GUIcurrentdircursloc,GetLoadData,ZRomPath,SaveSecondState,ClockBox,Displa
 EXTSYM GUIJT_currentviewloc,GUIJT_currentcursloc,GUIJT_entries,ScreenShotFormat
 EXTSYM GUIJT_offset,GUIJT_viewable,GUIGenericJumpTo,SSAutoFire,SSPause
 EXTSYM ZNetActive,ZNetState,ZNetIsHost,ZNetNeedReset,ZNetStatusText
-EXTSYM ZNetP1RomText,ZNetPlayersText,ZNetMatchText,ZNetPingText,ZNetMicText
+EXTSYM ZNetP1RomText,ZNetPlayersText,ZNetMatchText,ZNetPingText,ZNetMicText,ZNetMicStatText
 EXTSYM ZNetChatLine0,ZNetChatLine1,ZNetChatLine2,ZNetChatInput
 EXTSYM NetIP,NetPort,NetDelay,NetVoiceOn,NetVoicePTT,ZNetHost,ZNetJoin,ZNetStop
 EXTSYM ZNetScanLAN,ZNetSyncState,ZNetVoiceToggle,ZNetMicCycle

@@ -3506,9 +3506,11 @@ DisplayNetOptns:
   GUIDisplayText 8,8,87,ZNetPlayersText
   GUIDisplayText 8,8,96,ZNetMatchText
 
-  ; Microphone / DOS Listen-only selector box
-  GUIDisplayBBox 8,34,105,236,115,167
-  GUIOuttextwin2d 8,38,107,ZNetMicText,27
+  ; Microphone / DOS Listen-only selector box + live level meter
+  GUIDisplayBBox 8,34,105,196,115,167
+  GUIOuttextwin2d 8,38,107,ZNetMicText,25
+  GUIDisplayBBox 8,199,105,236,115,167
+  GUIDisplayTextG 8,203,107,ZNetMicStatText
 
   ; Chat log (3 lines)
   GUIDisplayBBox 8,8,127,236,162,167

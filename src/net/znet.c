@@ -167,8 +167,10 @@ char ZNetMatchText[32] = "HOST OR JOIN A ROOM";
 char ZNetPingText[14] = "PING: --";
 #ifdef __WIN32__
 char ZNetMicText[32] = "DEFAULT";
+char ZNetMicStatText[8] = "OFF";
 #else
 char ZNetMicText[32] = "DOS: LISTEN ONLY [RX]";
+char ZNetMicStatText[8] = "RX";
 #endif
 char ZNetChatLine0[44] = "";
 char ZNetChatLine1[44] = "";
@@ -1068,10 +1070,42 @@ static HWAVEIN  s_hWaveIn = NULL;
 static WAVEHDR  s_micHdr[ZNET_MIC_BUFS];
 static int16_t  s_micPcm[ZNET_MIC_BUFS][ZNET_VOICE_FRAME];
 static int      s_micOpen = 0;
+static int      s_micErr = 0;
 static int      s_micEnumDone = 0;
 static int      s_micCount = 1;
-static char     s_micNames[ZNET_MAX_MICS][28];
+static char     s_micNames[ZNET_MAX_MICS][26];
 static uint32_t s_micRetryMs = 0;
+static int      s_micPeak = 0;
+static uint8_t  s_micTxFlag = 0;
+static uint8_t  s_micForceOpen = 0;
+
+static void znet_mic_update_stat(int talk) {
+  if (!NetVoiceOn) {
+    strcpy(ZNetMicStatText, "OFF");
+    return;
+  }
+  if (s_micErr) {
+    strcpy(ZNetMicStatText, "ERR");
+    return;
+  }
+  if (!s_micOpen) {
+    strcpy(ZNetMicStatText, "WAIT");
+    return;
+  }
+  {
+    int bars = 0;
+    if (s_micPeak >= 8000) bars = 3;
+    else if (s_micPeak >= 1500) bars = 2;
+    else if (s_micPeak >= 220) bars = 1;
+    if (talk) {
+      static const char *txs[4] = { "TX   ", "TX > ", "TX >>", "TX>>>" };
+      strcpy(ZNetMicStatText, txs[bars]);
+    } else {
+      static const char *oks[4] = { "OK   ", "OK - ", "OK --", "OK---" };
+      strcpy(ZNetMicStatText, oks[bars]);
+    }
+  }
+}
 
 static void znet_mic_enumerate(void) {
   UINT n, i;
@@ -1089,18 +1123,25 @@ static void znet_mic_enumerate(void) {
   if (WinMicDev >= (unsigned char)s_micCount) WinMicDev = 0;
   strcpy(ZNetMicText, s_micNames[WinMicDev]);
   s_micEnumDone = 1;
+  znet_mic_update_stat(0);
 }
 
 static void znet_mic_close(void) {
   int i;
-  if (!s_micOpen || !s_hWaveIn) return;
-  waveInReset(s_hWaveIn);
-  for (i = 0; i < ZNET_MIC_BUFS; i++) {
-    waveInUnprepareHeader(s_hWaveIn, &s_micHdr[i], sizeof(WAVEHDR));
+  if (s_hWaveIn) {
+    waveInReset(s_hWaveIn);
+    for (i = 0; i < ZNET_MIC_BUFS; i++) {
+      if (s_micHdr[i].dwFlags & WHDR_PREPARED) {
+        waveInUnprepareHeader(s_hWaveIn, &s_micHdr[i], sizeof(WAVEHDR));
+      }
+    }
+    waveInClose(s_hWaveIn);
+    s_hWaveIn = NULL;
   }
-  waveInClose(s_hWaveIn);
-  s_hWaveIn = NULL;
   s_micOpen = 0;
+  s_micPeak = 0;
+  s_micTxFlag = 0;
+  znet_mic_update_stat(0);
 }
 
 static void znet_mic_open(void) {
@@ -1109,6 +1150,7 @@ static void znet_mic_open(void) {
   int i;
   if (s_micOpen) return;
   if (!s_micEnumDone) znet_mic_enumerate();
+  s_micErr = 0;
   memset(&wfx, 0, sizeof(wfx));
   wfx.wFormatTag = WAVE_FORMAT_PCM;
   wfx.nChannels = 1;
@@ -1118,13 +1160,13 @@ static void znet_mic_open(void) {
   wfx.nAvgBytesPerSec = ZNET_VOICE_RATE * 2;
   devId = (WinMicDev == 0) ? WAVE_MAPPER : (UINT)(WinMicDev - 1);
   if (waveInOpen(&s_hWaveIn, devId, &wfx, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
-    if (devId != WAVE_MAPPER) {
-      if (waveInOpen(&s_hWaveIn, WAVE_MAPPER, &wfx, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
-        s_hWaveIn = NULL;
-        return;
-      }
+    if (devId != WAVE_MAPPER &&
+        waveInOpen(&s_hWaveIn, WAVE_MAPPER, &wfx, 0, 0, CALLBACK_NULL) == MMSYSERR_NOERROR) {
+      /* fell back to WAVE_MAPPER */
     } else {
       s_hWaveIn = NULL;
+      s_micErr = 1;
+      znet_mic_update_stat(0);
       return;
     }
   }
@@ -1132,11 +1174,24 @@ static void znet_mic_open(void) {
     memset(&s_micHdr[i], 0, sizeof(WAVEHDR));
     s_micHdr[i].lpData = (LPSTR)s_micPcm[i];
     s_micHdr[i].dwBufferLength = (DWORD)(ZNET_VOICE_FRAME * sizeof(int16_t));
-    waveInPrepareHeader(s_hWaveIn, &s_micHdr[i], sizeof(WAVEHDR));
-    waveInAddBuffer(s_hWaveIn, &s_micHdr[i], sizeof(WAVEHDR));
+    if (waveInPrepareHeader(s_hWaveIn, &s_micHdr[i], sizeof(WAVEHDR)) != MMSYSERR_NOERROR ||
+        waveInAddBuffer(s_hWaveIn, &s_micHdr[i], sizeof(WAVEHDR)) != MMSYSERR_NOERROR) {
+      znet_mic_close();
+      s_micErr = 1;
+      znet_mic_update_stat(0);
+      return;
+    }
   }
-  waveInStart(s_hWaveIn);
+  if (waveInStart(s_hWaveIn) != MMSYSERR_NOERROR) {
+    znet_mic_close();
+    s_micErr = 1;
+    znet_mic_update_stat(0);
+    return;
+  }
   s_micOpen = 1;
+  s_micErr = 0;
+  s_micForceOpen = 0;
+  znet_mic_update_stat(0);
 }
 #else
 static void znet_mic_enumerate(void) {}
@@ -1322,45 +1377,60 @@ static void znet_send_voice_pkt(const int16_t *pcm) {
 
 static void znet_voice_poll_capture(void) {
 #if defined(__WIN32__) && !defined(ZNET_STANDALONE)
-  int i;
+  int i, can_tx;
   uint32_t now;
-  if (!NetVoiceOn || (ZNetState != ZNET_STATE_LOBBY && ZNetState != ZNET_STATE_PLAYING)) {
+  if (!NetVoiceOn) {
     if (s_micOpen) znet_mic_close();
+    else { s_micErr = 0; znet_mic_update_stat(0); }
     return;
   }
   now = znet_now_ms();
   if (!s_micOpen) {
-    if ((uint32_t)(now - s_micRetryMs) >= 2000u) {
+    if (s_micForceOpen || (uint32_t)(now - s_micRetryMs) >= 2000u) {
       s_micRetryMs = now;
+      s_micForceOpen = 0;
       znet_mic_open();
     }
     return;
   }
+  can_tx = (ZNetState == ZNET_STATE_LOBBY || ZNetState == ZNET_STATE_PLAYING);
   for (i = 0; i < ZNET_MIC_BUFS; i++) {
     if (s_micHdr[i].dwFlags & WHDR_DONE) {
-      int talk = 0;
+      int j, peak = 0, talk = 0;
+      int nsamples = (int)(s_micHdr[i].dwBytesRecorded / sizeof(int16_t));
+      if (nsamples > ZNET_VOICE_FRAME) nsamples = ZNET_VOICE_FRAME;
+      for (j = 0; j < nsamples; j++) {
+        int v = s_micPcm[i][j];
+        if (v < 0) v = -v;
+        if (v > peak) peak = v;
+      }
+      if (peak > s_micPeak) s_micPeak = peak;
+      else s_micPeak = (s_micPeak * 3) >> 2;
+
       if (NetVoicePTT) {
         if (!ZNetChatOpen) {
           talk = (pressed[47] != 0) || ((GetAsyncKeyState('V') & 0x8000) != 0);
         }
       } else {
-        int j, peak = 0;
-        for (j = 0; j < ZNET_VOICE_FRAME; j++) {
-          int v = s_micPcm[i][j];
-          if (v < 0) v = -v;
-          if (v > peak) peak = v;
-        }
-        if (peak >= 550) s_voice_vox_hold = 6;
+        if (peak >= 260) s_voice_vox_hold = 10;
         if (s_voice_vox_hold > 0) { talk = 1; s_voice_vox_hold--; }
       }
-      if (talk) {
+      s_micTxFlag = (uint8_t)talk;
+      if (talk && can_tx && nsamples == ZNET_VOICE_FRAME) {
         znet_send_voice_pkt(s_micPcm[i]);
-      } else {
+      } else if (!talk) {
         s_voice_enc_pred = 0;
         s_voice_enc_idx = 0;
       }
+      znet_mic_update_stat(talk);
       s_micHdr[i].dwFlags &= ~WHDR_DONE;
-      waveInAddBuffer(s_hWaveIn, &s_micHdr[i], sizeof(WAVEHDR));
+      s_micHdr[i].dwBytesRecorded = 0;
+      if (waveInAddBuffer(s_hWaveIn, &s_micHdr[i], sizeof(WAVEHDR)) != MMSYSERR_NOERROR) {
+        znet_mic_close();
+        s_micErr = 1;
+        znet_mic_update_stat(0);
+        return;
+      }
     }
   }
 #elif defined(__MSDOS__) && defined(WATT32) && !defined(ZNET_STANDALONE)
@@ -2340,7 +2410,11 @@ void ZNetVoiceToggle(void) {
   } else {
     znet_mic_enumerate();
     znet_voice_reset_rx();
-#if defined(__MSDOS__) && defined(WATT32) && !defined(ZNET_STANDALONE)
+#if defined(__WIN32__) && !defined(ZNET_STANDALONE)
+    s_micForceOpen = 1;
+    s_micErr = 0;
+    znet_mic_open();
+#elif defined(__MSDOS__) && defined(WATT32) && !defined(ZNET_STANDALONE)
     znet_voice_lock_dos_mem();
 #endif
   }
@@ -2355,8 +2429,10 @@ void ZNetMicCycle(void) {
     WinMicDev = 0;
   }
   strcpy(ZNetMicText, s_micNames[WinMicDev]);
-  if (s_micOpen) {
+  if (NetVoiceOn) {
     znet_mic_close();
+    s_micForceOpen = 1;
+    s_micErr = 0;
     znet_mic_open();
   }
 #endif
@@ -2503,12 +2579,33 @@ void ZNetPollGUI(void) {
       s_last_ping_ms = now;
     }
     znet_voice_poll_capture();
+    return;
   }
+
+  /* Keep local mic meter & preview live when VOICE is ON in IDLE/HOSTING */
+  znet_voice_poll_capture();
 }
 
 void ZNetTickGUI(void) {
   uint32_t now;
-  if (!ZNetActive || ZNetState != ZNET_STATE_PLAYING) return;
+  if (ZNetState == ZNET_STATE_LOBBY) {
+    now = znet_now_ms();
+    znet_drain_packets();
+    if ((uint32_t)(now - s_last_hb_ms) >= ZNET_HEARTBEAT_MS) {
+      znet_send_lobby_broadcast();
+      s_last_hb_ms = now;
+    }
+    if ((uint32_t)(now - s_last_ping_ms) >= 1000u) {
+      znet_send_ping(now);
+      s_last_ping_ms = now;
+    }
+    znet_voice_poll_capture();
+    return;
+  }
+  if (!ZNetActive || ZNetState != ZNET_STATE_PLAYING) {
+    if (NetVoiceOn) znet_voice_poll_capture();
+    return;
+  }
   now = znet_now_ms();
   if (!s_local_in_menu || (uint32_t)(now - s_last_hb_ms) >= ZNET_HEARTBEAT_MS) {
     s_local_in_menu = 1;

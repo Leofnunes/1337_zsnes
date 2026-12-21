@@ -44,6 +44,7 @@ extern char ZNetPlayersText[28];
 extern char ZNetMatchText[32];
 extern char ZNetPingText[14];
 extern char ZNetMicText[32];
+extern char ZNetMicStatText[8];
 extern char ZNetChatLine0[44];
 extern char ZNetChatLine1[44];
 extern char ZNetChatLine2[44];

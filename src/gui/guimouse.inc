@@ -3050,7 +3050,7 @@ DisplayNetOptnsClick:
   xor byte[NetVoicePTT],1
 .nonetptt
   ; MIC device cycle box
-  GUIClickArea 34,105,236,115,.nonetmic
+  GUIClickArea 34,105,196,115,.nonetmic
   pushad
   call ZNetMicCycle
   popad
