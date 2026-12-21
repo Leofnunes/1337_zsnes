@@ -140,7 +140,7 @@ EXTSYM initDirectDraw,RendererRestartPending,UpdateRendererRestartFlag,RestartEm
 EXTSYM CheckScreenSaver,MouseWheel,TrapMouseCursor,AllowMultipleInst,TripleBufferWin
 EXTSYM HighPriority,DisableScreenSaver,SaveMainWindowPos,PrimaryBuffer
 EXTSYM CBBuffer,CBLength,PasteClipBoard,ctrlptr,PauseFocusChange
-EXTSYM UseOpenGLWin,GLBilinear,GLIntegerScale,WinDisplayMode,PrevFSDisplayMode,WinAllowFilters
+EXTSYM UseOpenGLWin,GLBilinear,GLIntegerScale,GLCRTMask,WinDisplayMode,PrevFSDisplayMode,WinAllowFilters
 EXTSYM WinRefreshBlitRect,WinAudioDev,WinAudioDevText,WinAudioDevCycle
 %elifdef __MSDOS__
 EXTSYM dssel,SetInputDevice209,initvideo2,Force8b,SBHDMA,vibracard,smallscreenon
@@ -149,7 +149,7 @@ EXTSYM GUIEAVID,GUIFSVID,GUIWSVID,GUISSVID,GUITBVID,GUISLVID,GUIHSVID,GUI2xVID
 EXTSYM JoyMinX209,JoyMaxX209,JoyMinY209,JoyMaxY209,DOSClearScreen,dosmakepal
 %endif
 
-EXTSYM Keep4_3Ratio,GUIKEEP43,Keep43Check
+EXTSYM Keep4_3Ratio,GUIKEEP43,Keep43Check,CropOverscan
 
 %ifndef __MSDOS__
 EXTSYM ZsnesPage,DocsPage,GUICustomX,GUICustomY,GetCustomXY,SetCustomXY,initwinvideo

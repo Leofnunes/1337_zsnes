@@ -367,6 +367,8 @@ UseOpenGLWin db 0
 GLBilinear db 1
 @ Use Integer Scaling in OpenGL Renderer (0 = Off, 1 = On)
 GLIntegerScale db 0
+@ OpenGL 1.1 CRT Mask Overlay (0 = None, 1 = Aperture Grille, 2 = Shadow Mask)
+GLCRTMask db 0
 @ Windows Audio Output Device Index (0 = Primary Sound Driver)
 WinAudioDev db 0
 @ Windows Display Mode (0 = Windowed, 1 = Fullscreen [borderless])
@@ -376,6 +378,10 @@ PrevFSDisplayMode db 1
 @ Allow Video Filters / High-Res Scaling Surface on Windows (0 = Fast Raw, 1 = Allow Filters)
 WinAllowFilters db 1
 %endif
+
+@
+@ Crop 8px top & bottom overscan lines (0 = OFF, 1 = ON)
+CropOverscan db 0
 
 @
 @ Keep 4:3 Ratio / Aspect Ratio Mode (0 = Stretch, 1 = 4:3, 2 = 8:7, 3 = 16:10, 4 = 16:9)

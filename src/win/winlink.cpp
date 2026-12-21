@@ -539,6 +539,7 @@ typedef unsigned int ZGLbitfield;
 #define ZGL_NEAREST            0x2600
 #define ZGL_LINEAR             0x2601
 #define ZGL_CLAMP              0x2900
+#define ZGL_REPEAT             0x2901
 #define ZGL_CLAMP_TO_EDGE      0x812F
 #define ZGL_RGB                0x1907
 #define ZGL_RGBA               0x1908
@@ -547,8 +548,10 @@ typedef unsigned int ZGLbitfield;
 #define ZGL_QUADS              0x0007
 #define ZGL_PROJECTION         0x1701
 #define ZGL_MODELVIEW          0x1700
+#define ZGL_ZERO               0
 #define ZGL_SRC_ALPHA          0x0302
 #define ZGL_ONE_MINUS_SRC_ALPHA 0x0303
+#define ZGL_DST_COLOR          0x0306
 #define ZGL_VERSION            0x1F02
 #define ZGL_EXTENSIONS         0x1F03
 
@@ -600,6 +603,8 @@ static int glScanTexH = 0;
 static int glScanVpH = 0;
 static int glScanNumLines = 0;
 static BYTE glScanMode = 0;
+static ZGLuint glMaskTexId = 0;
+static BYTE glMaskMode = 0;
 static BYTE *scanAlphaBuf = NULL;
 static int scanAlphaCap = 0;
 static int scanCurveVpH = 0;
@@ -794,6 +799,24 @@ void DDrawError(){
 extern "C" BYTE curblank;
 extern "C" WORD totlines;
 extern BYTE BorderlessFS;
+extern "C" BYTE GUIOn2;
+extern "C" unsigned short resolutn;
+
+static int GetOverscanCropLines()
+{
+   if (CropOverscan && !GUIOn2 && resolutn >= 224)
+      return 8;
+   return 0;
+}
+
+static int GetActiveScanlineCount()
+{
+   int baseLines = (SurfaceX == 640 && SurfaceY == 480) ? 240 : (int)resolutn;
+   int crop = GetOverscanCropLines();
+   if (crop > 0 && baseLines > crop * 2 + 16)
+      baseLines -= crop * 2;
+   return baseLines;
+}
 
 void DrawScreen()
 {
@@ -808,6 +831,17 @@ void DrawScreen()
    BOOL useExclusive = (FullScreen == 1 && BorderlessFS == 0);
    IDirectDrawSurface7 *srcSurf = (AltSurface == 0 ? DD_CFB : DD_CFB16);
    RECT srcRect = BlitArea;
+   int cropLines = GetOverscanCropLines();
+   if (cropLines > 0)
+   {
+      int rawH = srcRect.bottom - srcRect.top;
+      int dy = (resolutn > 0) ? ((rawH * cropLines + (int)resolutn / 2) / (int)resolutn) : cropLines;
+      if (rawH > dy * 2 + 16)
+      {
+         srcRect.top += dy;
+         srcRect.bottom -= dy;
+      }
+   }
 
    srcSurf = PrepareDirectDrawScanlineSurface(srcSurf, &srcRect);
 
@@ -2293,11 +2327,12 @@ static BOOL UpdateScanlineCurve(int vpH, int numLines, BYTE scanMode)
 
 static BOOL ShouldUseViewportScanlines(DWORD HQMode)
 {
-   if (scanlines == 0 || HQMode != 0 || NTSCFilter != 0 || En2xSaI != 0)
+   (void)HQMode;
+   if (scanlines == 0)
       return FALSE;
    int vpH = rcWindow.bottom - rcWindow.top;
    int srcH = BlitArea.bottom - BlitArea.top;
-   int numLines = (SurfaceX == 640 && SurfaceY == 480) ? 240 : (int)resolutn;
+   int numLines = GetActiveScanlineCount();
    if (vpH < numLines * 2)
       return FALSE;
    if (GLActive)
@@ -2407,12 +2442,20 @@ static void ReleaseOpenGL()
          pglDeleteTextures(1, &glScanTexId);
          glScanTexId = 0;
       }
+      if (glMaskTexId && pglDeleteTextures)
+      {
+         pglDeleteTextures(1, &glMaskTexId);
+         glMaskTexId = 0;
+      }
+      glMaskMode = 0;
       if (pwglMakeCurrent) pwglMakeCurrent(NULL, NULL);
    }
    else
    {
       glTexId = 0;
       glScanTexId = 0;
+      glMaskTexId = 0;
+      glMaskMode = 0;
    }
 
    if (hGLRC && pwglDeleteContext)
@@ -2661,6 +2704,18 @@ static void RenderOpenGLScreen()
    int srcY = BlitArea.top;
    int copyW = BlitArea.right - BlitArea.left;
    int copyH = BlitArea.bottom - BlitArea.top;
+   {
+      int cropLines = GetOverscanCropLines();
+      if (cropLines > 0)
+      {
+         int dy = (resolutn > 0) ? ((copyH * cropLines + (int)resolutn / 2) / (int)resolutn) : cropLines;
+         if (copyH > dy * 2 + 16)
+         {
+            srcY += dy;
+            copyH -= dy * 2;
+         }
+      }
+   }
    if (srcX < 0) srcX = 0;
    if (srcY < 0) srcY = 0;
    if (copyW <= 0 || srcX + copyW > (int)SurfaceX) copyW = (int)SurfaceX - srcX;
@@ -2758,7 +2813,7 @@ static void RenderOpenGLScreen()
 
    if (pglBlendFunc && ShouldUseViewportScanlines(GetActiveHQMode()))
    {
-      int numLines = (SurfaceX == 640 && SurfaceY == 480) ? 240 : (int)resolutn;
+      int numLines = GetActiveScanlineCount();
       if (vpH >= numLines * 2)
       {
          if (glScanTexId == 0 || glScanVpH != vpH || glScanNumLines != numLines || glScanMode != scanlines)
@@ -2804,6 +2859,64 @@ static void RenderOpenGLScreen()
             pglEnd();
             pglDisable(ZGL_BLEND);
          }
+      }
+   }
+
+   // OpenGL 1.1 CRT Mask Overlay (zero shaders — runs smoothly on GeForce 2 / TNT2 / Voodoo3+)
+   if (pglBlendFunc && GLCRTMask != 0 && !GUIOn2)
+   {
+      if (glMaskTexId == 0 || glMaskMode != GLCRTMask)
+      {
+         // 4x4 RGBA repeating texture (little-endian 0xAABBGGRR)
+         DWORD maskPixels[16];
+         if (GLCRTMask == 1)
+         {
+            // Aperture Grille (vertical Trinitron-style RGB stripes)
+            static const DWORD row[4] = { 0xFFD6D6FFu, 0xFFD6FFD6u, 0xFFFFD6D6u, 0xFFC2C2C2u };
+            for (int y = 0; y < 4; y++)
+               for (int x = 0; x < 4; x++)
+                  maskPixels[y * 4 + x] = row[x];
+         }
+         else
+         {
+            // Shadow / Slot Mask (staggered arcade triad pattern)
+            static const DWORD rowA[4] = { 0xFFD8D8FFu, 0xFFD8FFD8u, 0xFFFFD8D8u, 0xFFB8B8B8u };
+            static const DWORD rowB[4] = { 0xFFB0B0B0u, 0xFFB0B0B0u, 0xFFB0B0B0u, 0xFFB0B0B0u };
+            for (int x = 0; x < 4; x++)
+            {
+               maskPixels[0 * 4 + x] = rowA[x];
+               maskPixels[1 * 4 + x] = rowB[x];
+               maskPixels[2 * 4 + x] = rowA[(x + 2) & 3];
+               maskPixels[3 * 4 + x] = rowB[x];
+            }
+         }
+         if (glMaskTexId == 0)
+            pglGenTextures(1, &glMaskTexId);
+         pglBindTexture(ZGL_TEXTURE_2D, glMaskTexId);
+         pglTexParameteri(ZGL_TEXTURE_2D, ZGL_TEXTURE_WRAP_S, ZGL_REPEAT);
+         pglTexParameteri(ZGL_TEXTURE_2D, ZGL_TEXTURE_WRAP_T, ZGL_REPEAT);
+         pglTexParameteri(ZGL_TEXTURE_2D, ZGL_TEXTURE_MIN_FILTER, ZGL_NEAREST);
+         pglTexParameteri(ZGL_TEXTURE_2D, ZGL_TEXTURE_MAG_FILTER, ZGL_NEAREST);
+         pglPixelStorei(ZGL_UNPACK_ALIGNMENT, 4);
+         pglPixelStorei(ZGL_UNPACK_ROW_LENGTH, 0);
+         pglTexImage2D(ZGL_TEXTURE_2D, 0, ZGL_RGBA, 4, 4, 0, ZGL_RGBA, ZGL_UNSIGNED_BYTE, maskPixels);
+         glMaskMode = GLCRTMask;
+      }
+      if (glMaskTexId)
+      {
+         ZGLfloat uRep = (ZGLfloat)vpW / 4.0f;
+         ZGLfloat vRep = (GLCRTMask == 1) ? 1.0f : ((ZGLfloat)vpH / 4.0f);
+         pglBindTexture(ZGL_TEXTURE_2D, glMaskTexId);
+         pglEnable(ZGL_BLEND);
+         pglBlendFunc(ZGL_DST_COLOR, ZGL_ZERO);
+         pglColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+         pglBegin(ZGL_QUADS);
+            pglTexCoord2f(0.0f, 0.0f); pglVertex2f(0.0f, 0.0f);
+            pglTexCoord2f(uRep, 0.0f); pglVertex2f(1.0f, 0.0f);
+            pglTexCoord2f(uRep, vRep); pglVertex2f(1.0f, 1.0f);
+            pglTexCoord2f(0.0f, vRep); pglVertex2f(0.0f, 1.0f);
+         pglEnd();
+         pglDisable(ZGL_BLEND);
       }
    }
 
@@ -3193,9 +3306,11 @@ static IDirectDrawSurface7 *PrepareDirectDrawScanlineSurface(IDirectDrawSurface7
       return srcSurf;
 
    int vpH = rcWindow.bottom - rcWindow.top;
-   int srcH = BlitArea.bottom - BlitArea.top;
-   int srcW = BlitArea.right - BlitArea.left;
-   int numLines = (SurfaceX == 640 && SurfaceY == 480) ? 240 : (int)resolutn;
+   int srcTop = outSrcRect ? outSrcRect->top : BlitArea.top;
+   int srcLeft = outSrcRect ? outSrcRect->left : BlitArea.left;
+   int srcH = outSrcRect ? (outSrcRect->bottom - outSrcRect->top) : (BlitArea.bottom - BlitArea.top);
+   int srcW = outSrcRect ? (outSrcRect->right - outSrcRect->left) : (BlitArea.right - BlitArea.left);
+   int numLines = GetActiveScanlineCount();
    if (vpH <= 0 || srcH <= 0 || srcW <= 0 || vpH < numLines * 2)
       return srcSurf;
 
@@ -3249,7 +3364,7 @@ static IDirectDrawSurface7 *PrepareDirectDrawScanlineSurface(IDirectDrawSurface7
    {
       int sy = (int)(((LONGLONG)y * srcH) / vpH);
       if (sy >= srcH) sy = srcH - 1;
-      const BYTE *sRow = (const BYTE *)srcDesc.lpSurface + (BlitArea.top + sy) * srcDesc.lPitch + BlitArea.left * srcBppBytes;
+      const BYTE *sRow = (const BYTE *)srcDesc.lpSurface + (srcTop + sy) * srcDesc.lPitch + srcLeft * srcBppBytes;
       BYTE *dRow = (BYTE *)dstDesc.lpSurface + y * dstDesc.lPitch;
       DWORD scale = 256u - (DWORD)scanAlphaBuf[y];
 
@@ -3606,10 +3721,7 @@ void initwinvideo(void)
       }
       else
       {
-        if ((SMode == 0) && (FullScreen == 1) && (WinDisplayMode == 2) && !UseOpenGLWin)
-          SurfaceX=320;
-        else
-          SurfaceX=256;
+        SurfaceX=256;
         SurfaceY=240;
       }
 

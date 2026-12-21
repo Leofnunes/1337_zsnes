@@ -2415,7 +2415,7 @@ DisplayGUIVideoClick:
   mov bl,[cvidmode]
   cmp byte[GUINTVID+ebx],0
   je near .nontscfilter
-  FilterExcl 128,35,En2xSaI,hqFilter,scanlines,antienab
+  FilterExcl 128,35,En2xSaI,hqFilter,antienab
 %ifdef __OPENGL__
   FilterExcl 128,35,BilinearFilter
 %endif
@@ -2432,9 +2432,9 @@ DisplayGUIVideoClick:
   cmp byte[GUIDSIZE+ebx],0
 %endif
   je near .no2xSaI
-  FilterExcl 18,45,hqFilter,scanlines,antienab,NTSCFilter
-  FilterExcl 128,45,hqFilter,scanlines,antienab,NTSCFilter
-  FilterExcl 18,55,hqFilter,scanlines,antienab,NTSCFilter
+  FilterExcl 18,45,hqFilter,antienab,NTSCFilter
+  FilterExcl 128,45,hqFilter,antienab,NTSCFilter
+  FilterExcl 18,55,hqFilter,antienab,NTSCFilter
   GUIClickCButton6 18,45,byte[En2xSaI],1
   GUIClickCButton6 128,45,byte[En2xSaI],2
   GUIClickCButton6 18,55,byte[En2xSaI],3
@@ -2456,7 +2456,7 @@ DisplayGUIVideoClick:
 %endif
   jmp .nocheckboxhq
 .checkboxhq
-  FilterExcl 128,55,En2xSaI,scanlines,antienab,NTSCFilter
+  FilterExcl 128,55,En2xSaI,antienab,NTSCFilter
   GUIClickCButton 128,55,byte[hqFilter]
 .nocheckboxhq
 %ifndef __MSDOS__
@@ -2467,7 +2467,7 @@ DisplayGUIVideoClick:
   GUIPButtonHole 158,68,byte[hqFilterlevel],3
 .radiobuttonhq2x
   GUIPButtonHole 128,68,byte[hqFilterlevel],2
-  FilterExcl 128,55,En2xSaI,scanlines,antienab,NTSCFilter
+  FilterExcl 128,55,En2xSaI,antienab,NTSCFilter
   GUIClickCButton 128,55,byte[hqFilter]
 %endif
 .noradiobuttons
@@ -2480,7 +2480,6 @@ DisplayGUIVideoClick:
   cmp byte[GUIDSIZE+ebx],0
 %endif
   je near .nocheckboxb
-  FilterExcl 168,87,En2xSaI,hqFilter,NTSCFilter
   GUIPButtonHoleS 18,87,byte[scanlines],0
   GUIPButtonHoleS 168,87,byte[scanlines],1
 .nocheckboxb
@@ -2496,13 +2495,12 @@ DisplayGUIVideoClick:
   cmp byte[GUIDSIZE+ebx],0
 %endif
   je near .nohsline
-  FilterExcl 68,87,En2xSaI,hqFilter,NTSCFilter
-  FilterExcl 118,87,En2xSaI,hqFilter,NTSCFilter
   GUIPButtonHoleS 68,87,byte[scanlines],2
   GUIPButtonHoleS 118,87,byte[scanlines],3
 .nohsline
 
   GUIClickCButton 18,115,byte[GrayscaleMode]  ; Grayscale
+  GUIClickCButton 18,126,byte[CropOverscan]   ; Crop Overscan (8px top/bottom)
 
   xor ebx,ebx                             ; Hires Mode7
   mov bl,[cvidmode]
@@ -2521,10 +2519,6 @@ DisplayGUIVideoClick:
   GUIClickCButtonT 18,145,byte[vsyncon],byte[Triplebufen]
 %endif
 %ifdef __WIN32__
-  cmp byte[WinDisplayMode],2
-  jne near .notriplebufferwin
-  GUIClickCButtonf 128,145,byte[TripleBufferWin],initDirectDraw
-.notriplebufferwin
   GUIClickCButtonf 18,145,byte[vsyncon],initDirectDraw
 %endif
 
@@ -2589,13 +2583,16 @@ DisplayGUIVideoClick:
 .noglclick
   cmp byte[UseOpenGLWin],1
   jne .noglbilinearclick
-  GUIClickCButton 18,90,byte[GLBilinear]
-  GUIClickArea 18,100,145,108,.noglintclick
+  GUIClickCButton 18,88,byte[GLBilinear]
+  GUIClickArea 18,98,145,106,.noglintclick
   xor byte[GLIntegerScale],1
   pushad
   call WinRefreshBlitRect
   popad
 .noglintclick
+  GUIPButtonHole 18,121,byte[GLCRTMask],0
+  GUIPButtonHole 64,121,byte[GLCRTMask],1
+  GUIPButtonHole 130,121,byte[GLCRTMask],2
 .noglbilinearclick
   cmp byte[RendererRestartPending],1
   jne .norestartclick

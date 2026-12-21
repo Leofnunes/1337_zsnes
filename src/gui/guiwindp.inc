@@ -2162,6 +2162,7 @@ DisplayGUIVideo:
 
   GUIDisplayTextY 5,13,110,GUIVideoTextB3         ; Misc Filters
   GUIDisplayCheckboxu 5,18,115,GrayscaleMode,GUIVideoTextB3a,0  ; Grayscale
+  GUIDisplayCheckboxu 5,18,126,CropOverscan,GUIVideoTextB3c,0   ; Crop Overscan
 
   xor eax,eax                                     ; Hires Mode7
   mov al,[cvidmode]
@@ -2177,12 +2178,6 @@ DisplayGUIVideo:
   GUIDisplayCheckboxu 5,18,145,vsyncon,GUIVideoTextB4a,0
 %endif
 
-%ifdef __WIN32__
-  cmp byte[WinDisplayMode],2
-  jne near .nocheckboxslw2
-  GUIDisplayCheckboxu 5,128,145,TripleBufferWin,GUIVideoTextB4b,0
-.nocheckboxslw2
-%endif
 %ifdef __MSDOS__
   xor eax,eax
   mov al,[cvidmode]
@@ -2250,11 +2245,13 @@ DisplayGUIVideo:
   GUIDisplayButtonHoleTu 5,18,57,byte[UseOpenGLWin],1,GUIVideoTextR3,0
   cmp byte[UseOpenGLWin],1
   jne .noglopts
-  GUIDisplayTextY 5,13,80,GUIVideoTextR5
-  GUIDisplayCheckboxu 5,18,90,GLBilinear,GUIVideoTextR4,0
-  GUIDisplayCheckboxu 5,18,100,GLIntegerScale,GUIVideoTextR13,0
-  GUIDisplayText 5,18,116,GUIVideoTextR6
-  GUIDisplayText 5,18,125,GUIVideoTextR7
+  GUIDisplayTextY 5,13,78,GUIVideoTextR5
+  GUIDisplayCheckboxu 5,18,88,GLBilinear,GUIVideoTextR4,0
+  GUIDisplayCheckboxu 5,18,98,GLIntegerScale,GUIVideoTextR13,0
+  GUIDisplayTextY 5,13,112,GUIVideoTextR14
+  GUIDisplayButtonHoleTu 5,18,121,byte[GLCRTMask],0,GUIVideoTextR15,0
+  GUIDisplayButtonHoleTu 5,64,121,byte[GLCRTMask],1,GUIVideoTextR16,0
+  GUIDisplayButtonHoleTu 5,130,121,byte[GLCRTMask],2,GUIVideoTextR17,0
 .noglopts
   GUIDisplayTextY 5,13,142,GUIVideoTextR8
   GUIDisplayText 5,18,152,GUIVideoTextR9
@@ -2371,6 +2368,10 @@ GUIVideoTextR10 db 'WINDOWED & FULLSCREEN SIZES',0
 GUIVideoTextR11 db 'RESTART TO APPLY',0
 GUIVideoTextR12 db 'RESTART NOW',0
 GUIVideoTextR13 db 'INTEGER SCALING',0
+GUIVideoTextR14 db 'CRT MASK (OPENGL 1.1):',0
+GUIVideoTextR15 db 'NONE',0
+GUIVideoTextR16 db 'APERTURE',0
+GUIVideoTextR17 db 'SHADOW',0
 %endif
 
 GUIVideoTextB1 db 'VIDEO FILTERS:',0     ; Filters.Exclusive
@@ -2404,6 +2405,7 @@ GUIVideoTextB2d db 'FULL',0
 GUIVideoTextB3 db 'MISC FILTERS:',0      ; Filters.Other
 GUIVideoTextB3a db 'GRAYSCALE MODE',0    ; -v8
 GUIVideoTextB3b db 'HI-RES MODE 7',0     ;
+GUIVideoTextB3c db 'CROP OVERSCAN',0     ; 8px top/bottom
 
 %ifndef __UNIXSDL__
 GUIVideoTextB4 db 'MONITOR SYNC:',0      ; Video.Sync

@@ -1851,7 +1851,7 @@ void SetMovieForcedLength()
 #ifdef __MSDOS__
 extern unsigned int vesa2_x, vesa2_y, vesa2selec, VidStartDraw;
 extern unsigned short bytesperscanline, resolutn;
-extern unsigned char GUIOn, scanlines, vesa2_rpos;
+extern unsigned char GUIOn, scanlines, vesa2_rpos, antienab, CropOverscan;
 
 static unsigned int dos_cached_w = 0, dos_cached_h = 0, dos_cached_srch = 0;
 static unsigned char dos_cached_ratio = 255, dos_cached_mode = 255;
@@ -1897,7 +1897,7 @@ void DosClearVesa2Scaled16(void)
 void DosBlitVesa2Scaled16(void)
 {
   unsigned int w = vesa2_x, h = vesa2_y;
-  unsigned int src_h, pitch, dy, prev_sy;
+  unsigned int src_h, src_y0, pitch, dy, prev_sy;
   const unsigned short *src_base;
   unsigned int sel, lfb_row;
 
@@ -1906,6 +1906,12 @@ void DosBlitVesa2Scaled16(void)
   if (h > 2160) { h = 2160; }
 
   src_h = (GUIOn || resolutn < 224 || resolutn > 240) ? 224 : resolutn;
+  src_y0 = 0;
+  if (!GUIOn && CropOverscan && src_h >= 224)
+  {
+    src_y0 = 8;
+    src_h -= 16;
+  }
 
   if (dos_cached_w != w || dos_cached_h != h || dos_cached_srch != src_h ||
       dos_cached_ratio != Keep4_3Ratio || dos_cached_mode != cvidmode)
@@ -1970,14 +1976,16 @@ void DosBlitVesa2Scaled16(void)
   }
 
   pitch = dos_lfb_pitch();
-  src_base = ((const unsigned short *)vidbuffer) + 288 + 16;
+  src_base = ((const unsigned short *)vidbuffer) + (1U + src_y0) * 288U + 16U;
   sel = vesa2selec & 0xFFFF;
   lfb_row = VidStartDraw + dos_dst_y * pitch + (dos_dst_x << 1);
   prev_sy = 0xFFFFFFFFU;
 
   {
     unsigned char sl_mode = (GUIOn || dos_dst_h < (src_h << 1)) ? 0 : scanlines;
+    unsigned char do_interp = (!GUIOn && antienab && dos_dst_w >= 512) ? 1 : 0;
     unsigned int half_mask = (vesa2_rpos == 10) ? 0x3DEF3DEFU : 0x7BEF7BEFU;
+    unsigned short half_mask16 = (unsigned short)(half_mask & 0xFFFFU);
     if (sl_mode == 1)
     {
       memset(dos_scan_buf, 0, dos_dst_w << 1);
@@ -1993,15 +2001,37 @@ void DosBlitVesa2Scaled16(void)
         const unsigned short *xm = dos_x_map;
         unsigned short *rb = dos_row_buf;
         unsigned int n = dos_dst_w;
-        while (n >= 4)
+        if (do_interp)
         {
-          rb[0] = srow[xm[0]];
-          rb[1] = srow[xm[1]];
-          rb[2] = srow[xm[2]];
-          rb[3] = srow[xm[3]];
-          rb += 4;
-          xm += 4;
-          n -= 4;
+          /* Fast integer horizontal blend at pixel transitions (sharp-soft arcade look) */
+          unsigned int dx_i;
+          for (dx_i = 0; dx_i < n; ++dx_i)
+          {
+            unsigned int sx = xm[dx_i];
+            unsigned short p0 = srow[sx];
+            if (dx_i + 1 < n && xm[dx_i + 1] != sx && sx + 1 < 256)
+            {
+              unsigned short p1 = srow[sx + 1];
+              rb[dx_i] = (unsigned short)(((p0 >> 1) & half_mask16) + ((p1 >> 1) & half_mask16));
+            }
+            else
+            {
+              rb[dx_i] = p0;
+            }
+          }
+        }
+        else
+        {
+          while (n >= 4)
+          {
+            rb[0] = srow[xm[0]];
+            rb[1] = srow[xm[1]];
+            rb[2] = srow[xm[2]];
+            rb[3] = srow[xm[3]];
+            rb += 4;
+            xm += 4;
+            n -= 4;
+          }
         }
         if (sl_mode >= 2)
         {
