@@ -30,6 +30,8 @@
 
 %macro GUIqcheckkeys2 2
   mov eax,%1
+  cmp eax,100h
+  jb %%skip
   cmp byte[pressed+eax],1
   jne %%skip
   cmp byte[GUIJoyPadnk+%2],2
@@ -80,6 +82,8 @@
 
 %macro GUIgetprkeys2 3
   mov ebx,%1
+  cmp ebx,100h
+  jb %%nopr
   cmp byte[pressed+ebx],0
   jne %%pressed
   mov byte[GUIJoyPadnk+%3],0
@@ -175,7 +179,7 @@ GUIlastkey resd 1
 NEWSYM GUIkeydelay, resd 1
 NEWSYM GUIkeydelay2, resd 1
 GUInextkeydelay resd 1
-GUIJoyPadnk resb 8
+GUIJoyPadnk resb 16
 NEWSYM GUIDelayB, resb 1
 UseExtKey resb 1
 
@@ -255,6 +259,19 @@ GUIgetcurrentinput:
   GUIqcheckkeys2 [pl1Rk],5
   GUIqcheckkeys2 [pl1Bk],6
   GUIqcheckkeys2 [pl1Ak],7
+%ifdef __WIN32__
+  cmp dword[pl1upk],100h
+  jae .no_pad1_def_q
+  GUIqcheckkeys2 103h,8
+  GUIqcheckkeys2 102h,9
+  GUIqcheckkeys2 101h,10
+  GUIqcheckkeys2 100h,11
+  GUIqcheckkeys2 114h,12
+  GUIqcheckkeys2 115h,13
+  GUIqcheckkeys2 111h,14
+  GUIqcheckkeys2 110h,15
+.no_pad1_def_q
+%endif
 .nopad1
   xor al,al
 %ifdef __UNIXSDL__
@@ -341,6 +358,19 @@ GUIgetcurrentinput:
   GUIgetprkeys2 [pl1Rk],81,5
   GUIgetprkeys2 [pl1Bk],27,6
   GUIgetprkeys2 [pl1Ak],13,7
+%ifdef __WIN32__
+  cmp dword[pl1upk],100h
+  jae .no_pad1_def_g
+  GUIgetprkeys2 103h,72,8
+  GUIgetprkeys2 102h,80,9
+  GUIgetprkeys2 101h,75,10
+  GUIgetprkeys2 100h,77,11
+  GUIgetprkeys2 114h,73,12
+  GUIgetprkeys2 115h,81,13
+  GUIgetprkeys2 111h,27,14
+  GUIgetprkeys2 110h,13,15
+.no_pad1_def_g
+%endif
 .nopad1b
   cmp dh,' '
   jne .notspace

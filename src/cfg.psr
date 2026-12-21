@@ -720,7 +720,7 @@ esctomenu db 1
 
 @
 @ Control the GUI Using Gamepad 1 (0 = NO, 1 = Yes)
-JoyPad1Move db 0
+JoyPad1Move db 1
 
 @
 @ Filter GUI Display (0 = No, 1 = YES)

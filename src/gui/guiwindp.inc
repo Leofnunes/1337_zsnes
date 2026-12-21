@@ -3962,13 +3962,12 @@ DisplayGUIAbout:          ; Displays the About Box
   GUIDisplayText 11,6,96,GUIGUIAboutTextC3
   GUIDisplayText 11,6,106,GUIGUIAboutTextC4
   GUIDisplayText 11,6,116,GUIGUIAboutTextC5
-  GUIDisplayText 11,6,131,GUIGUIAboutTextD1
-  GUIDisplayText 11,6,141,GUIGUIAboutTextD2
-  GUIDisplayText 11,6,151,GUIGUIAboutTextD3
-  GUIDisplayText 11,6,161,GUIGUIAboutTextD4
-  GUIDisplayText 11,6,171,GUIGUIAboutTextD5
-  GUIDisplayText 11,6,181,GUIGUIAboutTextD6
-  GUIDisplayText 11,6,191,GUIGUIAboutTextD7
+  GUIDisplayTextY 11,6,128,GUIGUIAboutTextD1
+  GUIDisplayText 11,6,138,GUIGUIAboutTextD2
+  GUIDisplayText 11,6,148,GUIGUIAboutTextD3
+  GUIDisplayText 11,6,158,GUIGUIAboutTextD4
+  GUIDisplayText 11,6,170,GUIGUIAboutTextD5
+  GUIDisplayText 11,6,180,GUIGUIAboutTextD6
 
   mov byte[GUItextcolor],217                       ; Buttons
   cmp byte[GUIWincoladd],0
@@ -4006,13 +4005,12 @@ GUIGUIAboutTextC3 db '    THEODDONE33   SILOH',0
 GUIGUIAboutTextC4 db '    IPHER         GRINVADER',0
 GUIGUIAboutTextC5 db '    JONAS QUINN   DEATHLIKE',0
 
-GUIGUIAboutTextD1 db 'ZSNES Legacy has NO WARRANTY',0
-GUIGUIAboutTextD2 db 'at all.  This is free',0
-GUIGUIAboutTextD3 db 'software, and you are welcome',0
-GUIGUIAboutTextD4 db 'to redistribute it under',0
-GUIGUIAboutTextD5 db 'certain conditions; please',0
-GUIGUIAboutTextD6 db 'read ',39,'LICENSE.TXT',39,0
-GUIGUIAboutTextD7 db 'thoroughly before doing so.',0
+GUIGUIAboutTextD1 db 'ZSNES LEGACY:',0
+GUIGUIAboutTextD2 db '    LEANDRO NUNES',0
+GUIGUIAboutTextD3 db 'REVIVAL FOR DOS & WINDOWS',0
+GUIGUIAboutTextD4 db 'MODERN VIDEO, NET & FIXES',0
+GUIGUIAboutTextD5 db 'FREE SOFTWARE - GPL V2',0
+GUIGUIAboutTextD6 db 'NO WARRANTY - LICENSE.TXT',0
 
 GUIGUIAboutTextE1 db 'WWW.ZSNES.COM',0
 GUIGUIAboutTextE2 db 'DOCUMENTATION',0
