@@ -25,7 +25,7 @@ EXTSYM initaddrl,wramdata,IRAM,SA1DoIRQ,SNSRegP,SNSRegPCS
 EXTSYM SA1Ptr,SNSPtr,snesmap2,SA1tablead,SA1xpb,SA1RegP,wramdataa,SA1TimerVal
 EXTSYM SA1RegPCS,SA1BWPtr,SNSBWPtr,CurBWPtr,SA1NMIV,SA1IRQV
 EXTSYM membank0w8,SA1LBound,SA1UBound,SA1SH,SA1SHb,stackor,stackand,snesmmap
-EXTSYM SA1xs,SA1IRQExec,SA1Message,Sflagnz,Sflagc,Sflago
+EXTSYM SA1xs,SA1IRQExec,SA1Message,Sflagnz,Sflagc,Sflago,SA1Control
 
 ; In exec loop, jump to execloop if SA1Status != 0
 ; *** Disable spc700 if possible ***
@@ -38,6 +38,7 @@ NEWSYM CurrentCPU, resb 1
 
 ;ALIGN32
 NEWSYM prevedi, resd 1
+NEWSYM SA1BurstCnt, resb 1
 
 SECTION .text
 
@@ -130,11 +131,34 @@ NEWSYM SA1Swap
 ;    cmp byte[SA1SH],1
 ;    je near .speedhack
 
-     ; non debug version
+     ; non debug version — run SA-1 in a burst (~3:1 vs SNES 65816,
+     ; matching 10.74 MHz SA-1 vs 2.68/3.58 MHz SNES). Stops immediately
+     ; on idle wait loop, halt/reset, or pending IRQ/NMI.
+    mov byte[SA1BurstCnt],24
+.sa1_burst_loop
+    xor ebx,ebx
     mov bl,[esi]
     inc esi
     call dword near [edi+ebx*4]
     dec esi
+    dec byte[SA1BurstCnt]
+    jz .sa1_burst_done
+    test byte[SA1Control],60h
+    jnz .sa1_burst_done
+    test dword[SA1DoIRQ],0FF000003h
+    jnz .sa1_burst_done
+    cmp byte[IRAM],0
+    jne .sa1_burst_next
+    cmp dword[esi],0FCF000A5h
+    je .sa1_burst_done
+    cmp dword[esi-2],0FCF000A5h
+    je .sa1_burst_done
+.sa1_burst_next
+    xor eax,eax
+    mov al,dl
+    mov edi,[SA1tablead+eax*4]
+    jmp .sa1_burst_loop
+.sa1_burst_done
 .debug
 
     ; store all sa1 65816 stuff

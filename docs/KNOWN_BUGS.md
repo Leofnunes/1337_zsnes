@@ -8,18 +8,26 @@ This document consolidates known bugs, freezes, graphical glitches, audio inaccu
 
 ## Active Investigation Queue
 
-### 1. Super Mario RPG: Legend of the Seven Stars (SA-1)
-- **Status:** Active (awaiting `.zst` save state before a freeze/crash)
-- **Category:** SA-1 coprocessor (`src/chips/sa1proc.asm`, `src/chips/sa1regs.asm`, `src/cpu/execute.asm`)
-- **Symptoms:** Freezes in multiple locations (equip menu, boss fights such as Croco / giant squid, star cutscenes); potential savestate/SRAM corruption from CPU ↔ SA-1 desync.
-- **Test Artifacts Needed:**
-  - `.zst` save state a few seconds **before** the freeze
-  - Optional `.zst` **after** the freeze
-  - Exact ROM region/revision and short repro steps
+*(No active target currently queued — next candidates: `Kirby Super Star` / `Kirby's Dream Land 3` SA-1 smoke test, `src/zstate.c` chip savestate gaps, `Star Ocean`, `Der Langrisser`.)*
 
 ---
 
 ## Fixed Issues
+
+### Super Mario RPG: Legend of the Seven Stars (SA-1)
+- **Status:** **FIXED & VERIFIED (initial tests)** — softlocks, shaking dialog/black bar, and framerate issue confirmed fixed by user (full playthrough + other SA-1 games smoke test still recommended)
+- **Category:** SA-1 coprocessor (`src/chips/sa1proc.asm`, `src/cpu/execute.asm`)
+- **Symptoms:**
+  1. Softlock (music/background scroll continue, inputs ignored) in Toad tutorial menu (`ZS1`), selecting an item in item menu (`ZS2` -> `ZS3`), and moving cursor to Mallow in equip menu (`ZS4` -> `ZS5`).
+  2. Screen, text box, and bottom black bar shook while dialog text was drawn; degraded framerate.
+- **Verified Root Cause (reproduced from `ZS1`, `ZS3`, `ZS5`):**
+  1. All three softlocks stalled at the **exact same handshake**: SNES executes `C3:0651–066B` -> `7E:FA00` (`LDA $003002; BEQ $FA00`), waiting for SA-1 to finish `C3:0E78` and set `IRAM[$02] = 1`.
+  2. All three `SA-1` states showed `X=$3320` (finished the 8-slot loop of `C3:0E78`), `SA1Ptr=C0:816F/8171`, and `IRAM[0..3]=00 01 00 01` — stuck waiting for `IRAM[$00] != 0`.
+  3. On real hardware, the **10.74 MHz SA-1** finishes `C0:818C..C0:8169` (`STZ $00`) **long before** the 2.68/3.58 MHz SNES returns from `7E:FA00` and writes the next command (`STA $003000 = 1`).
+  4. In ZSNES, `SA1Swap` executed only **1 SA-1 instruction** while granting `31` cycles (~8–10 instructions) to the SNES CPU — inverting the real clock ratio by ~30×, so the SNES wrote `IRAM[$00] = 1` and the lagging SA-1 immediately wiped it out with `C0:8169: STZ $00`, deadlocking both CPUs.
+- **Fix (minimal CPU cost when idle, no game hacks):**
+  - Updated `SA1Swap` in `src/chips/sa1proc.asm` to execute up to a **24-instruction burst** (~3:1 vs SNES) per swap, exiting immediately on the idle wait loop (`A5 00 F0 FC`), `SA1Control & 60h`, or pending `SA1DoIRQ`.
+- **Verification:** Confirmed fixed in-game by user (softlocks in Toad tutorial, Item menu, and Equip menu resolved; text-box shaking, bottom black bar, and framerate resolved). Both `zsnesw.exe` and `zsnes.exe` compiled cleanly; Win98SE 7-DLL IAT preserved.
 
 ### Speedy Gonzales: Los Gatos Bandidos (also affects *Sonic the Hedgehog 4* hack)
 - **Status:** **FIXED & VERIFIED** (live-tested on *Sonic 4* `.zst`/`.zs1` and *Speedy Gonzales*)
