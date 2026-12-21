@@ -270,7 +270,7 @@ static BOOL CALLBACK DSEnumCallback(LPGUID lpGuid, LPCSTR lpcstrDesc, LPCSTR lpc
    if (s_audioDevCount >= MAX_AUDIO_DEVS) return FALSE;
    s_audioGuids[s_audioDevCount] = *lpGuid;
    s_audioHasGuid[s_audioDevCount] = TRUE;
-   SanitizeZFontStr(lpcstrDesc, s_audioNames[s_audioDevCount], 18);
+   SanitizeZFontStr(lpcstrDesc, s_audioNames[s_audioDevCount], 16);
    s_audioDevCount++;
    return TRUE;
 }

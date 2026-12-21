@@ -2548,9 +2548,9 @@ DisplayGUISound:                     ; Sound Related Options
   GUIDisplayTextG 6,23,104,[GUITemp]
 .nosrate
 %ifdef __WIN32__
-  GUIDisplayTextY 6,80,93,GUISoundTextDev
-  GUIDisplayBBox 6,80,101,195,109,167
-  GUIDisplayTextG 6,83,104,WinAudioDevText
+  GUIDisplayTextY 6,98,93,GUISoundTextDev
+  GUIDisplayBBox 6,98,101,204,109,167
+  GUIDisplayTextG 6,101,104,WinAudioDevText
 %endif
 
   GUIDisplayTextY 6,6,116,GUISoundTextC

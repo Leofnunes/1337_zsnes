@@ -2887,7 +2887,7 @@ DisplayGUISoundClick:
   mov [SoundQuality],al
 .nosrate
 %ifdef __WIN32__
-  GUIClickArea 80,101,195,109,.noaudiodev
+  GUIClickArea 98,101,204,109,.noaudiodev
   pushad
   call WinAudioDevCycle
   popad

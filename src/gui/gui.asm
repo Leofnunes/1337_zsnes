@@ -294,9 +294,9 @@ GUIMiscMenuData:
 
 ; Window sizes and positions
 ;                LOAD STAT INPT OPT  VID  SND  CHT  NET  GMKEY GUIOP ABT  RSET SRC  STCN MOVE CMBO ADDO CHIP PATH SAVE SPED
-GUIwinposxo dd 0,6   ,65  ,33  ,42  ,5   ,34  ,6   ,6   ,8    ,5    ,33  ,56  ,64  ,56  ,5   ,3   ,28  ,48  ,6    ,28  ,53
+GUIwinposxo dd 0,6   ,65  ,33  ,42  ,5   ,22  ,6   ,6   ,8    ,5    ,33  ,56  ,64  ,56  ,5   ,3   ,28  ,48  ,6    ,28  ,53
 GUIwinposyo dd 0,20  ,70  ,20  ,20  ,20  ,20  ,20  ,18  ,30   ,20   ,20  ,60  ,30  ,60  ,20  ,20  ,60  ,60  ,20   ,30  ,20
-GUIwinsizex dd 0,244 ,126 ,205 ,180 ,245 ,188 ,244 ,244 ,240  ,245  ,190 ,144 ,128 ,144 ,246 ,250 ,200 ,160 ,244  ,200 ,150
+GUIwinsizex dd 0,244 ,126 ,205 ,180 ,245 ,212 ,244 ,244 ,240  ,245  ,190 ,144 ,128 ,144 ,246 ,250 ,200 ,160 ,244  ,200 ,150
 GUIwinsizey dd 0,190 ,68  ,192 ,190 ,190 ,188 ,191 ,196 ,170  ,150  ,190 ,42  ,40  ,42  ,190 ,190 ,120 ,100 ,190  ,168 ,180
 NEWSYM GUIwinptr, db 0
 
