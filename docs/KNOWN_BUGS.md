@@ -14,6 +14,17 @@ This document consolidates known bugs, freezes, graphical glitches, audio inaccu
 
 ## Fixed Issues
 
+### Pseudo Hi-Res Translucency (`$2133` bit 3) — *Kirby's Dream Land 3*
+- **Status:** **FIXED & VERIFIED** (live-tested with `.zst` and `.zs1` screenshots by user)
+- **Category:** PPU / New Graphics Engine (`src/cpu/regsw.inc`, `src/video/newgfx16.asm`)
+- **Symptom:** Water/mist layers using Pseudo Hi-Res (`TM=$17`, `TS=$13`, `CGWSEL=00`, `CGADSUB=00`, `SETINI=$08`) rendered completely solid/opaque; visual glitch under Waddle Dee in `.zst`.
+- **Verified Root Cause:** `reg2133w` masked `interlval` with `41h`, discarding bit 3 (`08h` — Pseudo Hi-Res). `docs/readme.txt/readme.txt` previously stated *"no games are known to use this"*. Consequently `newgfx16.asm` disabled subscreen rendering (`FillSubScr=0`, `bh=0`) whenever `scaddtype == 0`.
+- **Fix (0% overhead when unused, MMX + scalar, no hacks):**
+  - Kept bit 3 in `reg2133w` (`and byte[interlval], 49h`).
+  - Added per-scanline `PseudoHR[256]` flag in `src/video/newgfx16.asm` to enable subscreen rendering when `(interlval & 08h) && bgmode < 5` (using `CGRAM[0]` as subscreen backdrop if fixed color is off).
+  - Added 50/50 `[HalfTrans]` main+sub blend in both `ProcessTransparencies` (scalar) and `TranspMMX` (MMX) when `PseudoHR[ebx] == 1 && (scadtng[ebx] & 3Fh) == 0`.
+- **Verification:** Confirmed fixed in-game by user (water transparency and `.zst` scene clean). Both `zsnesw.exe` and `zsnes.exe` compiled cleanly; Win98SE 7-DLL IAT preserved.
+
 ### Chip Savestate Serialization (`src/zstate.c`, `src/chips/dsp3emu.c`, `src/chips/obc1emu.c`)
 - **Status:** Built & IAT-verified (awaiting in-game test confirmation)
 - **Fix:** Added a backwards-compatible `"ZLX1"` extension trailer (plus in-memory rewind support) serializing the previously missing chip states:
@@ -121,8 +132,7 @@ From `docs/readme.txt/readme.txt`, `docs/readme.txt/games.txt`, and `docs/todo.t
 - **ROM Hack Divergence (SMWCentral):** Loose memory/timing behavior lets broken ROM-hack code pass on ZSNES while failing on real hardware (and vice versa).
 
 ### PPU / Graphics (`src/video/`)
-- **Pseudo Hi-Res translucency (v1.51):** Known rendering flaw reported on Emulation General Wiki.
-- **New Graphics Engine:** Windowing and subscreen sprite issues listed in `docs/todo.txt`.
+- **PPU / Graphics:** `src/video/newgfx16.asm` windowing and subscreen sprite issues listed in `docs/todo.txt`.
 - **Missing PPU features (`docs/readme.txt/readme.txt`):** Pseudo 512 horizontal mode, some offset-per-tile modes, some direct color modes.
 - **Mid-scanline effects:** Skipped/approximated (e.g., *Air Strike Patrol* shadow).
 

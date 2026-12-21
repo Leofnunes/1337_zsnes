@@ -602,6 +602,13 @@ NEWSYM newengine16b
 
     mov ebx,[scrnon]
     ; clear
+    mov byte[PseudoHR+eax],0
+    test byte[interlval],08h
+    jz .notpseudohr
+    cmp byte[bgmode],5
+    jae .notpseudohr
+    mov byte[PseudoHR+eax],1
+.notpseudohr
     push ecx
     mov cl,[scrnon]
     and cl,1Fh
@@ -611,10 +618,14 @@ NEWSYM newengine16b
     mov byte[FillSubScr+eax],1
     or cl,cl
     jnz .yessub
+    cmp byte[PseudoHR+eax],1
+    je .yessub
     xor bh,bh
     mov byte[FillSubScr+eax],0
 .yessub
     pop ecx
+    cmp byte[PseudoHR+eax],1
+    je .subscrnon
     test byte[scaddset],2
     jnz .subscrnon
     xor bh,bh
@@ -1217,7 +1228,20 @@ NEWSYM newengine16b
     test byte[scaddset],02h
     jz .notbackfixed
     or ebx,[UnusedBit]
+    jmp .backfixed_done
 .notbackfixed
+    cmp byte[PseudoHR+eax],1
+    jne .backfixed_done
+    ; Pseudo Hi-Res with fixed color disabled: use CGRAM[0] as subscreen backdrop
+    push ecx
+    mov ebx,[vbufdptr]
+    add ebx,dword[cpalptrng]
+    mov cx,[ebx]
+    shl ecx,16
+    mov cx,[ebx]
+    mov ebx,ecx
+    pop ecx
+.backfixed_done
     mov cl,[scaddset]
     ; get sub-screen colors
     test cl,10h
@@ -2792,6 +2816,31 @@ ProcessTransparencies:
     jz near .notransp
     mov dword[HiResDone],0
 .againtransp
+    cmp byte[PseudoHR+ebx],1
+    jne .notphr_scalar
+    test byte[scadtng+ebx],3Fh
+    jnz .notphr_scalar
+    push esi
+    push ebx
+    mov ecx,256
+    mov edi,[HalfTrans]
+    xor eax,eax
+    xor edx,edx
+.phr_scalar_loop
+    mov ax,[esi]
+    mov dx,[esi+75036*2]
+    and eax,edi
+    and edx,edi
+    add eax,edx
+    shr eax,1
+    mov [esi],ax
+    add esi,2
+    dec ecx
+    jnz .phr_scalar_loop
+    pop ebx
+    pop esi
+    jmp .donetransp
+.notphr_scalar
     test byte[scadtng+ebx],40h
     jz near .fulltransp
     test byte[scadtng+ebx],80h
@@ -2990,6 +3039,30 @@ ProcessTransparencies:
     jz near .notransp
     mov dword[HiResDone],0
 .againtransp
+    cmp byte[PseudoHR+ebx],1
+    jne %%notphr_mmx
+    test byte[scadtng+ebx],3Fh
+    jnz %%notphr_mmx
+    push esi
+    push ebx
+    mov ecx,64
+    movq mm4,[HalfTrans]
+%%phr_mmx_loop
+    movq mm0,[esi]
+    movq mm1,[esi+75036*2]
+    pand mm0,mm4
+    pand mm1,mm4
+    psrlw mm0,1
+    psrlw mm1,1
+    paddw mm0,mm1
+    movq [esi],mm0
+    add esi,8
+    dec ecx
+    jnz %%phr_mmx_loop
+    pop ebx
+    pop esi
+    jmp .donetransp
+%%notphr_mmx
     test byte[scadtng+ebx],40h
     jz near .fulltransp
     test byte[scadtng+ebx],80h
@@ -3479,6 +3552,9 @@ NEWSYM HiResDone, dd 0,0
 NEWSYM FullBitAnd, dd 0F800F800h,0F800F800h
 NEWSYM HalfTransB, dd 00001000010000010000100001000001b,00001000010000010000100001000001b
 NEWSYM HalfTransC, dd 11110111100111101111011110011110b,11110111100111101111011110011110b
+SECTION .bss
+NEWSYM PseudoHR, resb 256
+SECTION .data
 NEWSYM NGNoTransp, dd 0
 section .text
 

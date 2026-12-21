@@ -1205,7 +1205,7 @@ reg2132w:
 ; Screen mode/video select register
 reg2133w:
     mov [interlval],al
-    and byte[interlval],41h
+    and byte[interlval],49h     ; keep ext-bg (40h), pseudo hi-res (08h), interlace (01h)
     test al,04h
     jnz .line239
     mov word[resolutn],224
