@@ -1057,19 +1057,12 @@ NEWSYM SwitchFullScreen
 %ifdef __WIN32__
   cmp byte[WinDisplayMode],0
   je .tofs
-  mov al,[WinDisplayMode]
-  mov [PrevFSDisplayMode],al
   mov byte[WinDisplayMode],0
+  mov byte[PrevFSDisplayMode],1
   jmp .applyfs
 .tofs
-  mov al,[PrevFSDisplayMode]
-  cmp al,1
-  je .fsok
-  cmp al,2
-  je .fsok
-  mov al,1
-.fsok
-  mov [WinDisplayMode],al
+  mov byte[WinDisplayMode],1
+  mov byte[PrevFSDisplayMode],1
 .applyfs
   call initvideo
   popad
@@ -2364,7 +2357,7 @@ DisplayGUIVideoClick:
   call Clear2xSaIBuffer
   popad
 .nowinmode
-  GUIClickArea 134,72,235,79,.noborderless
+  GUIClickArea 134,72,225,79,.noborderless
   cmp byte[WinDisplayMode],1
   je .noborderless
   mov byte[WinDisplayMode],1
@@ -2374,17 +2367,7 @@ DisplayGUIVideoClick:
   call Clear2xSaIBuffer
   popad
 .noborderless
-  GUIClickArea 134,83,215,90,.nofullmode
-  cmp byte[WinDisplayMode],2
-  je .nofullmode
-  mov byte[WinDisplayMode],2
-  mov byte[PrevFSDisplayMode],2
-  pushad
-  call initwinvideo
-  call Clear2xSaIBuffer
-  popad
-.nofullmode
-  GUIClickCButtonf 133,97,byte[WinAllowFilters],initwinvideo
+  GUIClickCButtonf 133,87,byte[WinAllowFilters],initwinvideo
 %endif
 
 .notmodestab

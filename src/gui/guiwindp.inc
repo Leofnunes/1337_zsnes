@@ -1921,8 +1921,7 @@ DisplayGUIVideo:
   GUIDisplayTextY 5,130,50,GUIVideoTextD1
   GUIDisplayButtonHoleTu 5,133,60,byte[WinDisplayMode],0,GUIVideoTextD2,0
   GUIDisplayButtonHoleTu 5,133,71,byte[WinDisplayMode],1,GUIVideoTextD3,0
-  GUIDisplayButtonHoleTu 5,133,82,byte[WinDisplayMode],2,GUIVideoTextD4,0
-  GUIDisplayCheckboxu 5,133,97,WinAllowFilters,GUIVideoTextD5,0
+  GUIDisplayCheckboxu 5,133,87,WinAllowFilters,GUIVideoTextD5,0
 %elifndef __MSDOS__                              ; Legend
   GUIDisplayTextY 5,130,50,GUIVideoTextA1
   GUIDisplayText 5,130,58,GUIVideoTextA1a
@@ -2357,15 +2356,14 @@ GUIVideoTextA4 db 'SET',0                ; set button
 %ifdef __WIN32__
 GUIVideoTextD1 db 'DISPLAY MODE:',0
 GUIVideoTextD2 db 'WINDOWED',0
-GUIVideoTextD3 db 'BORDERLESS FS',0
-GUIVideoTextD4 db 'FULLSCREEN',0
+GUIVideoTextD3 db 'FULLSCREEN',0
 GUIVideoTextD5 db 'ALLOW FILTERS',0
 GUIVideoTextR1 db 'VIDEO RENDERER:',0
 GUIVideoTextR2 db 'DIRECTDRAW 7',0
 GUIVideoTextR3 db 'OPENGL',0
 GUIVideoTextR4 db 'BILINEAR FILTER',0
 GUIVideoTextR5 db 'OPENGL OPTIONS:',0
-GUIVideoTextR6 db 'USES BORDERLESS FULLSCREEN',0
+GUIVideoTextR6 db 'USES FULLSCREEN BORDERLESS',0
 GUIVideoTextR7 db 'WITH HARDWARE SCALING',0
 GUIVideoTextR8 db 'SCANLINES:',0
 GUIVideoTextR9 db 'VIEWPORT-ALIGNED AT ALL',0

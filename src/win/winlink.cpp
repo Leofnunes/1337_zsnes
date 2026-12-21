@@ -3326,6 +3326,7 @@ void initwinvideo(void)
       SurfaceY=240;
       X=0;
       Y=0;
+      if (WinDisplayMode != 0) WinDisplayMode = 1;
       FullScreen = (WinDisplayMode != 0) ? 1 : 0;
       BorderlessFS = (WinDisplayMode == 1) ? 1 : 0;
       DMode=(GUIDSIZE[cvidmode] && WinAllowFilters) ? 1 : 0;

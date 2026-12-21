@@ -153,7 +153,7 @@ Palette0 db 0
 @  20 = 1920x1200 21 = 2048x1152 22 = 2560x1080 23 = 2560x1440
 @  24 = 2560x1600 25 = 3440x1440 26 = 3840x1080 27 = 3840x1600
 @  28 = 3840x2160 29 = 5120x1440 30 = 5120x2160 31 = CUSTOM
-@ Select mode in WinDisplayMode (0 = Windowed, 1 = Borderless FS, 2 = Fullscreen)
+@ Select mode in WinDisplayMode (0 = Windowed, 1 = Fullscreen [borderless])
 cvidmode db 2
 @ Last windowed & fullscreen modes (used when alt-tabbing)
 PrevWinMode db 2
@@ -369,9 +369,9 @@ GLBilinear db 1
 GLIntegerScale db 0
 @ Windows Audio Output Device Index (0 = Primary Sound Driver)
 WinAudioDev db 0
-@ Windows Display Mode (0 = Windowed, 1 = Borderless Fullscreen, 2 = Fullscreen)
+@ Windows Display Mode (0 = Windowed, 1 = Fullscreen [borderless])
 WinDisplayMode db 0
-@ Last Fullscreen Display Mode for Alt+Enter toggle (1 = Borderless FS, 2 = Fullscreen)
+@ Last Fullscreen Display Mode for Alt+Enter toggle (1 = Fullscreen [borderless])
 PrevFSDisplayMode db 1
 @ Allow Video Filters / High-Res Scaling Surface on Windows (0 = Fast Raw, 1 = Allow Filters)
 WinAllowFilters db 1
