@@ -1,0 +1,149 @@
+# Known Emulation Bugs & Compatibility Issues (ZSNES 1.51 Base)
+
+This document consolidates known bugs, freezes, graphical glitches, audio inaccuracies, and missing chip features documented in the ZSNES v1.51 source/docs and reported by active emulation communities.
+
+> **Target Constraint:** Fixes should preserve **Pentium II 450 MHz** performance (max Pentium III 600 MHz) and keep Windows **98SE 7-DLL IAT** compatibility (`GDI32`, `KERNEL32`, `msvcrt`, `SHELL32`, `USER32`, `WINMM`, `WSOCK32`) alongside pure **MS-DOS**. Avoid blanket cycle-accurate rewrites when targeted, low-cost fixes solve the root cause.
+
+---
+
+## Active Investigation Queue
+
+### 1. Super Mario RPG: Legend of the Seven Stars (SA-1)
+- **Status:** Active (awaiting `.zst` save state before a freeze/crash)
+- **Category:** SA-1 coprocessor (`src/chips/sa1proc.asm`, `src/chips/sa1regs.asm`, `src/cpu/execute.asm`)
+- **Symptoms:** Freezes in multiple locations (equip menu, boss fights such as Croco / giant squid, star cutscenes); potential savestate/SRAM corruption from CPU ↔ SA-1 desync.
+- **Test Artifacts Needed:**
+  - `.zst` save state a few seconds **before** the freeze
+  - Optional `.zst` **after** the freeze
+  - Exact ROM region/revision and short repro steps
+
+---
+
+## Fixed Issues
+
+### Speedy Gonzales: Los Gatos Bandidos (also affects *Sonic the Hedgehog 4* hack)
+- **Status:** **FIXED & VERIFIED** (live-tested on *Sonic 4* `.zst`/`.zs1` and *Speedy Gonzales*)
+- **Category:** No special chip — CPU Open Bus / MDR / HDMA timing
+- **Symptom:** Pressing the green switch near the end of **Stage 6-1** (*Galactical Galaxies*) caused an indefinite freeze (background music kept playing).
+- **Verified Root Cause (reproduced from *Sonic 4* `.zs1` save state):**
+  1. Buggy game loop at `8D:9BE1–9BF1` does `TAX` over the loop index `X` while scanning `WRAM[$185D]` for object type `$000F`, so after reading slot 0 (`$09FD`), `INX; INX` sets `X=$09FF` and `LDA $185D,X` reads unmapped address **`$8D:225C`**.
+  2. ZSNES's legacy `regINVALID` returned `ch` (high byte of address), trapping the loop in `$0000 -> $09FD -> $2222 -> $3A3A -> $5252 -> $0000 -> $0A59 -> $2222 -> ...` (exact `.zs1` state: `A=5252, X=5252, PC=8D:9BEA`).
+  3. On real hardware, active **HDMA** channels (`CH2–CH6` in this scene; `CH3` outputs `$69` and `$01`, while the real sentinel `$1801` -> `$000F` lives at `WRAM[$18AB]`) drive the bus/MDR and break the loop.
+- **Fix (0% normal CPU overhead, no game hacks):**
+  - Added a 16-byte ring buffer (`hdma_ob_ring`, `hdma_ob_wr`, `hdma_ob_rd`, `hdma_ob_cnt`) populated by every HDMA byte transfer in `src/cpu/dma.asm` (`dohdma`, `hdmatype2`, `indirectaddr`, `hdmatype2indirect`) and cleared when HDMA is disabled.
+  - Updated `regINVALID` in `src/cpu/regs.inc` to read from `hdma_ob_ring` when HDMA is active (keeping `mov al, ch` fallback when HDMA is inactive and preserving `SPC7110` handling).
+- **Verification:** Exits cleanly to sentinel `X=$1801` (`$18AB` -> `$000F`) within 1 frame. Both `zsnesw.exe` and `zsnes.exe` compiled cleanly; Win98SE 7-DLL IAT preserved; confirmed working in-game by user.
+
+---
+
+## Individual Game Issues
+
+| Game | Chip / Subsystem | Reported Issue | Source |
+| :--- | :--- | :--- | :--- |
+| **Super Mario RPG** | SA-1 | Freezes in multiple locations (equip menu, Croco/giant squid fights, star cutscenes); savestate/SRAM corruption risk | Emulation General Wiki, Emulator-Zone, Reddit, GameSpot |
+| **Kirby Super Star** (*Fun Pak* / *Super Deluxe*) | SA-1 | Position/teleport glitches, falling through soft platforms, layer/logic glitches (e.g., Marx boss fight) | Community reports (Reddit / RetroGameTalk) |
+| **Star Ocean** | S-DD1 / Timing | Incorrect battle speed, random freezes/crashes | `docs/readme.txt/games.txt`, Emulation General Wiki |
+| **Der Langrisser** | Timing / CPU | Freezes after ~2–3 hours of play | Emulation General Wiki |
+| **A.S.P. Air Strike Patrol** | PPU (mid-scanline) | Missing aircraft shadow used as bomb-drop reticle due to skipped mid-scanline raster effects | byuu ("Why Accuracy Matters" / Ars Technica) |
+| **Killer Instinct** | PPU / Graphics | Black background glitch | `docs/todo.txt` |
+| **Final Fantasy III / VI** | PPU / Sprites | "Range Time Over" and sprite glitches | `docs/todo.txt` |
+| **Tactics Ogre** | PPU / Graphics | Menu glitches | `docs/todo.txt` |
+| **Super Aleste** (*Space Megaforce*) | PPU / Graphics | Incorrect offset-per-tile (OPT) in Stage 5 | `docs/todo.txt` |
+| **Top Gear 3000** | DSP-4 | Graphics glitches | `docs/todo.txt` |
+| **Guikuden 1** | Unknown / Core | Fails to run | `docs/todo.txt` |
+| **Cu-On-Pa** | Unknown / Core | Fails to run | `docs/todo.txt` |
+| **Mega Man X2 / X3** | C4 (HLE) | Vector/wireframe glitches, clipping, rare freezes when loading savestates mid-routine | Community reports |
+| **Star Fox / Stunt Race FX / Vortex** | SuperFX | Polygon tearing/clipping, audio desync, occasional freezes | `docs/readme.txt/readme.txt`, NESdev/Reddit |
+
+*Unverified / anecdote note:* Reports of Kirby Super Star triggering the Marx fight at the beginning of The Great Cave Offensive are not formally cataloged in official docs or wikis checked; likely related to memory/savestate corruption or older builds.
+
+---
+
+## Special Chips & Add-Ons Status
+
+From `docs/readme.txt/readme.txt`, `docs/readme.txt/games.txt`, and `docs/todo.txt`:
+
+| Chip / Add-On | `readme.txt` | `todo.txt` | Notes / Known Gaps |
+| :--- | :---: | :---: | :--- |
+| **C4** | 100% | — | Implemented via HLE shortcuts (*Mega Man X2 / X3*) |
+| **DSP-1** | 100% | 95% | Supported (*Super Mario Kart*, *Pilotwings*, etc.) |
+| **DSP-2** | 100% | — | Supported (*Dungeon Master*) |
+| **DSP-3** | 80% | 50% | Partial (*SD Gundam GX*) |
+| **DSP-4** | 95% | 95% | Visual glitches in *Top Gear 3000* |
+| **OBC-1** | 100% | — | Supported (*Metal Combat*) |
+| **SA-1** | 90% | 95% | Timing/IRQ/communication bugs & speed hacks (`src/cpu/execute.asm`) |
+| **S-DD1** | 100% | — | Decompression supported; *Star Ocean* still unstable/wrong speed |
+| **Seta ST010 (DSP-10)** | 99% | — | *F1 ROC II / Exhaust Heat II* |
+| **Seta ST011 (DSP-11)** | 80% | 0% | Partial (*Hayazashi Nidan Morita Shougi*) |
+| **Seta ST018 (RISC)** | 0% | 0% | **Not emulated** (*Hayazashi Nidan Morita Shougi 2*) |
+| **SPC7110** | 100% (no decomp.) | Needs fixes | **No native decompression** — requires external `gpacks` |
+| **S-RTC** | 95% | — | *Daikaijuu Monogatari II* |
+| **SuperFX (GSU/GSU-2)** | 90% | done? | **Interleaved SuperFX ROMs unsupported** (must deinterleave externally) |
+| **BS-X (Satellaview)** | 50% | 50% | Graphics glitches; several titles fail to boot |
+| **Sufami Turbo** | 95% | — | Requires `STBIOS.BIN` |
+| **Super Game Boy** | 0% | — | **Not emulated** |
+
+---
+
+## Savestate Serialization Gaps (`src/zstate.c`)
+
+Verified in `copy_state_data()` (`src/zstate.c:145-305`):
+
+- **Seta (`SETAEnable`):** saves only `setaramdata` (`256*16`). Explicitly missing `SetaCmdEnable` (`//Todo: copy the SetaCmdEnable?`).
+- **Not serialized in main `copy_state_data()` block:**
+  - `DSP-2` (`DSP2Enable`)
+  - `DSP-3` (`DSP3Enable`)
+  - `OBC-1` (`OBC1Enable`)
+  - `S-DD1` (`SDD1Enable`)
+  - `S-RTC` (`SRTCEnable`)
+- Loading states mid-operation for these chips can desynchronize internal chip state from CPU/WRAM state.
+
+---
+
+## Core Architecture Bugs & Limitations
+
+### CPU / Timing / DMA (`src/cpu/`)
+- **65816 Timing:** Cycle counter conversion to 32-bit listed as pending in `docs/todo.txt`; 8-bit vs 16-bit mode and branch cycle differences are inaccurate.
+- **IRQ / NMI / DMA / HDMA:** Coarse synchronization breaks tight mid-scanline raster effects and open-bus-dependent polling loops.
+- **Hacks in core:**
+  - `src/cpu/dma.asm` contains multiple `; bad hack _Demo_` entries (`mov bx, 2200h`).
+  - `src/cpu/execute.asm` contains SA-1 speed hacks and sections marked `; Incorrect`.
+- **ROM Hack Divergence (SMWCentral):** Loose memory/timing behavior lets broken ROM-hack code pass on ZSNES while failing on real hardware (and vice versa).
+
+### PPU / Graphics (`src/video/`)
+- **Pseudo Hi-Res translucency (v1.51):** Known rendering flaw reported on Emulation General Wiki.
+- **New Graphics Engine:** Windowing and subscreen sprite issues listed in `docs/todo.txt`.
+- **Missing PPU features (`docs/readme.txt/readme.txt`):** Pseudo 512 horizontal mode, some offset-per-tile modes, some direct color modes.
+- **Mid-scanline effects:** Skipped/approximated (e.g., *Air Strike Patrol* shadow).
+
+### Audio / SPC700 / DSP
+- **Non-floating-point audio timer:** Causes subtle music timing drift (Emulation General Wiki).
+- **ADSR release envelope:** Release values are not accurately emulated, making sustained/released notes sound wrong.
+- **Pitch modulation / echo / FIR:** Approximated compared to real S-SMP/S-DSP hardware.
+- **Coupling:** Disabling SPC emulation breaks many games (`docs/readme.txt/games.txt`).
+
+### Community / Accuracy Notes
+- **TASVideos / Speedrunning:** ZSNES is banned due to non-deterministic/inaccurate timing, RNG divergence, and input lag differences vs hardware.
+- **TCRF:** Discouraged for research due to layer, Mode 7, and windowing inaccuracies.
+
+---
+
+## Suggested Fix Order (Performance-First)
+
+1. **Chip Savestates (`src/zstate.c`)** — `SetaCmdEnable`, `DSP-2`, `DSP-3`, `OBC-1`, `S-DD1`, `S-RTC` (0% runtime FPS cost, very low risk).
+2. **Super Mario RPG / SA-1 (`Kirby Super Star`)** — Active target: review IRQ/DMA/CPU sync and speed hacks.
+3. **CPU / Timing / DMA** — 32-bit counter, *Der Langrisser*, *Star Ocean* stability/speed.
+4. **SPC700 / DSP Audio** — Fix ADSR release envelope and timer precision cheaply.
+5. **PPU / Mid-Scanline** — Pseudo Hi-Res, *Air Strike Patrol*, windowing/subscreen, *Killer Instinct* / *FF6*.
+6. **Remaining Chips** — Native `SPC7110` decompression, `SuperFX` auto-deinterleave on load, `Seta ST011/ST018`.
+
+---
+
+## Bug Reproduction Checklist
+
+For each game bug we investigate, collect:
+1. **Pre-bug savestate (`.zst`)** — saved a few seconds *before* the freeze/glitch.
+2. **Post-bug savestate (`.zst`)** — optional, if already locked.
+3. **ROM info** — exact title, region, revision, checksum/header status (good dump).
+4. **Repro steps** — short, exact sequence from the `.zst` slot.
+5. **Reference comparison** — same sequence in a cycle-accurate emulator (e.g., `bsnes` / `Mesen`) to pinpoint the first diverging instruction, register read, or scanline event.

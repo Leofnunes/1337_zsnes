@@ -23,6 +23,7 @@ EXTSYM SFXEnable,regptr,initsfxregsr,initSA1regs,SA1Enable,initSDD1regs
 EXTSYM SPC7110Enable,initSPC7110regs,RTCEnable,RTCReset,curypos,cycpl
 EXTSYM pdh,vram,romispal,reg1read,spcnumread,spcon,reg2read,reg3read
 EXTSYM reg4read,JoyEOrig,JoyENow,device2,cycphb,joycontren,totlines
+EXTSYM hdma_ob_ring,hdma_ob_rd,hdma_ob_cnt
 
 %ifndef NO_DEBUGGER
 EXTSYM debuggeron
@@ -1250,11 +1251,24 @@ reg43XXr:
 regINVALID:     ; Invalid Register
     cmp cx,2100h
     jb .cleared
-    mov al,ch
     cmp byte[SPC7110Enable],0
-    je .nospc7110
+    jne .cleared
+    cmp byte[hdma_ob_cnt],0
+    je .fallback_ch
+    push ebx
+    movzx ebx,byte[hdma_ob_rd]
+    mov al,[hdma_ob_ring+ebx]
+    inc bl
+    cmp bl,[hdma_ob_cnt]
+    jb .rd_ok
+    xor bl,bl
+.rd_ok
+    mov [hdma_ob_rd],bl
+    pop ebx
+    ret
+.fallback_ch
+    mov al,ch
+    ret
 .cleared
     xor al,al
-.nospc7110
-;    mov byte[debstop3],1
     ret

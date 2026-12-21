@@ -30,7 +30,25 @@ EXTSYM hdmadelay,hdmarestart,nohdmaframe,INTEnab,HIRQLoc
 
 section .bss
 NEWSYM AddrNoIncr, resb 1
+NEWSYM hdma_ob_ring, resb 16
+NEWSYM hdma_ob_wr, resb 1
+NEWSYM hdma_ob_rd, resb 1
+NEWSYM hdma_ob_cnt, resb 1
 section .text
+
+%macro record_hdma_ob 0
+    push ecx
+    movzx ecx,byte[hdma_ob_wr]
+    mov [hdma_ob_ring+ecx],al
+    inc ecx
+    and ecx,0Fh
+    mov [hdma_ob_wr],cl
+    cmp byte[hdma_ob_cnt],16
+    jae %%full
+    inc byte[hdma_ob_cnt]
+%%full
+    pop ecx
+%endmacro
 
 %macro ExecSPCCycles 0
     movzx ebx,word[esi+5]
@@ -950,6 +968,7 @@ NEWSYM dohdma
     movzx ebx,byte[esi+4]
     movzx ecx,word[edx+17]  ; increment/decrement/keep pointer location
     call dword near [memtabler8+ebx*4]
+    record_hdma_ob
     call dword near [edx]
     dec byte[.tempdecr]
     jz .finhdma
@@ -957,6 +976,7 @@ NEWSYM dohdma
     mov cx,[edx+17]         ; increment/decrement/keep pointer location
     inc cx
     call dword near [memtabler8+ebx*4]
+    record_hdma_ob
     call dword near [edx+4]
     dec byte[.tempdecr]
     jz .finhdma
@@ -964,6 +984,7 @@ NEWSYM dohdma
     mov cx,[edx+17]         ; increment/decrement/keep pointer location
     add cx,2
     call dword near [memtabler8+ebx*4]
+    record_hdma_ob
     call dword near [edx+8]
     dec byte[.tempdecr]
     jz .finhdma
@@ -971,6 +992,7 @@ NEWSYM dohdma
     mov cx,[edx+17]         ; increment/decrement/keep pointer location
     add cx,3
     call dword near [memtabler8+ebx*4]
+    record_hdma_ob
     call dword near [edx+12]
     jmp .finhdma
 .nozero
@@ -999,6 +1021,7 @@ NEWSYM hdmatype2
     movzx ecx,word[edx+17] ; increment/decrement/keep pointer location
     inc word[edx+17]
     call dword near [memtabler8+ebx*4]
+    record_hdma_ob
     call dword near [edx]
     dec byte[.tempdecr]
     jz .finhdma
@@ -1006,6 +1029,7 @@ NEWSYM hdmatype2
     mov cx,[edx+17]         ; increment/decrement/keep pointer location
     inc word[edx+17]
     call dword near [memtabler8+ebx*4]
+    record_hdma_ob
     call dword near [edx+4]
     dec byte[.tempdecr]
     jz .finhdma
@@ -1013,6 +1037,7 @@ NEWSYM hdmatype2
     mov cx,[edx+17]         ; increment/decrement/keep pointer location
     inc word[edx+17]
     call dword near [memtabler8+ebx*4]
+    record_hdma_ob
     call dword near [edx+8]
     dec byte[.tempdecr]
     jz .finhdma
@@ -1020,6 +1045,7 @@ NEWSYM hdmatype2
     mov cx,[edx+17]         ; increment/decrement/keep pointer location
     inc word[edx+17]
     call dword near [memtabler8+ebx*4]
+    record_hdma_ob
     call dword near [edx+12]
 .finhdma
     mov ax,[edx+17]
@@ -1066,6 +1092,7 @@ NEWSYM indirectaddr
     movzx ebx,byte[esi+7]
     movzx ecx,word[esi+5]  ; increment/decrement/keep pointer location
     call dword near [memtabler8+ebx*4]
+    record_hdma_ob
     call dword near [edx]
     dec byte[.tempdecr]
     jz .finhdma
@@ -1073,6 +1100,7 @@ NEWSYM indirectaddr
     mov cx,[esi+5]         ; increment/decrement/keep pointer location
     inc cx
     call dword near [memtabler8+ebx*4]
+    record_hdma_ob
     call dword near [edx+4]
     dec byte[.tempdecr]
     jz .finhdma
@@ -1080,6 +1108,7 @@ NEWSYM indirectaddr
     mov cx,[esi+5]         ; increment/decrement/keep pointer location
     add cx,2
     call dword near [memtabler8+ebx*4]
+    record_hdma_ob
     call dword near [edx+8]
     dec byte[.tempdecr]
     jz .finhdma
@@ -1087,6 +1116,7 @@ NEWSYM indirectaddr
     mov cx,[esi+5]         ; increment/decrement/keep pointer location
     add cx,3
     call dword near [memtabler8+ebx*4]
+    record_hdma_ob
     call dword near [edx+12]
     jmp .finhdma
 .nozero
@@ -1118,6 +1148,7 @@ NEWSYM hdmatype2indirect
     movzx ecx,word[esi+5]  ; increment/decrement/keep pointer location
     inc word[esi+5]
     call dword near [memtabler8+ebx*4]
+    record_hdma_ob
     call dword near [edx]
     dec byte[.tempdecr]
     jz .finhdma
@@ -1125,6 +1156,7 @@ NEWSYM hdmatype2indirect
     mov cx,[esi+5]         ; increment/decrement/keep pointer location
     inc word[esi+5]
     call dword near [memtabler8+ebx*4]
+    record_hdma_ob
     call dword near [edx+4]
     dec byte[.tempdecr]
     jz .finhdma
@@ -1132,6 +1164,7 @@ NEWSYM hdmatype2indirect
     mov cx,[esi+5]         ; increment/decrement/keep pointer location
     inc word[esi+5]
     call dword near [memtabler8+ebx*4]
+    record_hdma_ob
     call dword near [edx+8]
     dec byte[.tempdecr]
     jz .finhdma
@@ -1139,6 +1172,7 @@ NEWSYM hdmatype2indirect
     mov cx,[esi+5]         ; increment/decrement/keep pointer location
     inc word[esi+5]
     call dword near [memtabler8+ebx*4]
+    record_hdma_ob
     call dword near [edx+12]
 .finhdma
     pop eax
@@ -1156,6 +1190,9 @@ NEWSYM exechdma
     mov al,[nexthdma]
     cmp al,0
     je near .nohdma
+    mov byte[hdma_ob_wr],0
+    mov byte[hdma_ob_rd],0
+    mov byte[hdma_ob_cnt],0
     push ebx
     push esi
     push edi
@@ -1222,13 +1259,18 @@ NEWSYM exechdma
     pop edi
     pop esi
     pop ebx
+    ret
 .nohdma
+    mov byte[hdma_ob_cnt],0
     ret
 
 NEWSYM exechdmars
     mov al,[nexthdma]
     cmp al,0
     je near .nohdma
+    mov byte[hdma_ob_wr],0
+    mov byte[hdma_ob_rd],0
+    mov byte[hdma_ob_cnt],0
     push ebx
     push esi
     push edi
@@ -1303,7 +1345,10 @@ NEWSYM exechdmars
     pop edi
     pop esi
     pop ebx
+    mov byte[hdmarestart],0
+    ret
 .nohdma
+    mov byte[hdma_ob_cnt],0
     mov byte[hdmarestart],0
     ret
 
