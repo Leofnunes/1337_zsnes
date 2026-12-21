@@ -747,10 +747,10 @@ savewinpos db 0
 @                20:Saves
 @                21:Speed
 @
-@ X positions [-233..254] (windows #0 to #22)
-GUIwinposx sd 0, 6,65,33,42, 2,34, 6,64, 8, 8,33,56,64,56, 5, 3,28,48, 6,28,53,0
-@ Y positions [8..221] (windows #0 to #22)
-GUIwinposy sd 0,20,70,30,20,20,20,20,30,30,20,20,60,30,60,20,20,60,60,20,30,20,0
+@ X positions [-233..254] (windows #0 to #23)
+GUIwinposx sd 0, 6,65,33,42, 2,22, 6, 6, 8, 8,33,56,64,56, 5, 3,28,48, 6,28,53, 6, 6
+@ Y positions [8..221] (windows #0 to #23)
+GUIwinposy sd 0,20,70,30,20,20,20,20,20,30,20,20,60,30,60,20,20,60,60,20,30,20,28,20
 
 @
 @ GUI Background Effect
@@ -1002,8 +1002,14 @@ NetPort times 6 db "7845"
 NetDelay db 2
 @ Netplay voice chat (0 = OFF, 1 = ON; 8kHz IMA ADPCM)
 NetVoiceOn db 0
-@ Voice chat Push-to-Talk (1 = Hold V to talk, 0 = Voice activation)
+@ Voice chat Push-to-Talk (1 = Press To Talk, 0 = Auto VOX)
 NetVoicePTT db 1
+@ Press To Talk scancode (default 47 = V)
+NetVoicePTTKey db 47
+@ Voice playback volume percent (25..200, default 100)
+NetVoiceVol db 100
+@ Lower game audio slightly when remote voice is playing (0 = OFF, 1 = ON)
+NetVoiceDuck db 0
 @ Win32 Microphone device index (0 = Default)
 WinMicDev db 0
 

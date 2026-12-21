@@ -45,10 +45,15 @@ extern char ZNetMatchText[32];
 extern char ZNetPingText[14];
 extern char ZNetMicText[32];
 extern char ZNetMicStatText[8];
+extern char ZNetPTTKeyText[8];
+extern char ZNetVoiceVolText[6];
+extern char ZNetChatPageText[12];
 extern char ZNetChatLine0[44];
 extern char ZNetChatLine1[44];
 extern char ZNetChatLine2[44];
+extern char ZNetChatView[11][36];
 extern char ZNetChatInput[36];
+extern unsigned char ZNetPTTCapturing;
 
 /* Config vars (from cfg.psr) */
 extern char NetIP[16];
@@ -56,6 +61,9 @@ extern char NetPort[6];
 extern unsigned char NetDelay;
 extern unsigned char NetVoiceOn;
 extern unsigned char NetVoicePTT;
+extern unsigned char NetVoicePTTKey;
+extern unsigned char NetVoiceVol;
+extern unsigned char NetVoiceDuck;
 extern unsigned char WinMicDev;
 
 /* Lifecycle / GUI actions */
@@ -65,7 +73,12 @@ void ZNetStop(void);
 void ZNetScanLAN(void);
 void ZNetSyncState(void);
 void ZNetVoiceToggle(void);
+void ZNetVoiceVolDec(void);
+void ZNetVoiceVolInc(void);
+void ZNetPTTStartBind(void);
 void ZNetMicCycle(void);
+void ZNetChatScrollUp(void);
+void ZNetChatScrollDown(void);
 void ZNetDelayDec(void);
 void ZNetDelayInc(void);
 void ZNetToggleReady(void);

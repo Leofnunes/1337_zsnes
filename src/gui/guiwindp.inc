@@ -3464,26 +3464,19 @@ DisplayNetOptns:
   ; Draw ALL buttons BEFORE GUIDisplayTextY so they inherit gray 3D SET style
   DrawGUIButton 8,168,24,182,36,GUINetTextMinus,94,0,0
   DrawGUIButton 8,204,24,218,36,GUINetTextPlus,95,0,0
-  DrawGUIButton 8,8,40,48,51,GUINetTextHost,91,0,0
-  DrawGUIButton 8,52,40,92,51,GUINetTextJoin,92,0,0
-  DrawGUIButton 8,96,40,136,51,GUINetTextStop,93,0,0
-  DrawGUIButton 8,140,40,188,51,GUINetTextReady,96,0,0
-  DrawGUIButton 8,192,40,236,51,GUINetTextStart,97,0,0
-  DrawGUIButton 8,8,54,64,65,GUINetTextScan,99,0,0
-  DrawGUIButton 8,68,54,102,65,GUINetTextSync,100,0,0
-  DrawGUIButton 8,196,166,236,178,GUINetTextSend,98,0,0
-
-  ; Voice Chat checkboxes
-  GUIDisplayCheckboxu 8,108,56,NetVoiceOn,GUINetTextVoice,0
-  GUIDisplayCheckboxu 8,164,56,NetVoicePTT,GUINetTextPTT,0
+  DrawGUIButton 8,8,42,48,54,GUINetTextHost,91,0,0
+  DrawGUIButton 8,52,42,92,54,GUINetTextJoin,92,0,0
+  DrawGUIButton 8,96,42,136,54,GUINetTextStop,93,0,0
+  DrawGUIButton 8,140,42,188,54,GUINetTextReady,96,0,0
+  DrawGUIButton 8,192,42,236,54,GUINetTextStart,97,0,0
+  DrawGUIButton 8,8,59,68,71,GUINetTextScan,99,0,0
+  DrawGUIButton 8,72,59,110,71,GUINetTextSync,100,0,0
 
   ; Labels
   GUIDisplayTextY 8,8,16,GUINetTextIP
   GUIDisplayTextY 8,118,16,GUINetTextPort
   GUIDisplayTextY 8,168,16,GUINetTextDelay
-  GUIDisplayTextY 8,8,69,GUINetTextStatus
-  GUIDisplayTextY 8,8,107,GUINetTextMic
-  GUIDisplayTextY 8,8,119,GUINetTextChat
+  GUIDisplayTextY 8,8,77,GUINetTextStatus
 
   ; Top input boxes
   GUIDisplayBBox 8,8,24,112,36,167
@@ -3499,54 +3492,154 @@ DisplayNetOptns:
   GUIDisplayBBox 8,185,24,201,36,167
   GUIOuttextwin2d 8,190,27,GUINetDelayStr,1
 
-  ; Status + ROM lobby info + Ping
-  GUIDisplayText 8,50,69,ZNetStatusText
-  GUIDisplayText 8,8,78,ZNetP1RomText
-  GUIDisplayText 8,172,78,ZNetPingText
-  GUIDisplayText 8,8,87,ZNetPlayersText
-  GUIDisplayText 8,8,96,ZNetMatchText
+  ; Ping readout + Status + ROM lobby info
+  GUIDisplayTextG 8,122,62,ZNetPingText
+  GUIDisplayText 8,50,77,ZNetStatusText
+  GUIDisplayText 8,8,88,ZNetP1RomText
+  GUIDisplayText 8,8,99,ZNetPlayersText
+  GUIDisplayText 8,8,110,ZNetMatchText
 
-  ; Microphone / DOS Listen-only selector box + live level meter
-  GUIDisplayBBox 8,34,105,196,115,167
-  GUIOuttextwin2d 8,38,107,ZNetMicText,25
-  GUIDisplayBBox 8,199,105,236,115,167
-  GUIDisplayTextG 8,203,107,ZNetMicStatText
+  ; Hints pointing to Microphone & Chat windows
+  GUIDisplayText 8,8,130,GUINetTextHintMic
+  GUIDisplayText 8,8,141,GUINetTextHintChat
+  GUIDisplayText 8,8,154,GUINetTextHint
+  ret
 
-  ; Chat log (3 lines)
-  GUIDisplayBBox 8,8,127,236,162,167
-  GUIOuttextwin2d 8,12,130,ZNetChatLine0,35
-  GUIOuttextwin2d 8,12,140,ZNetChatLine1,35
-  GUIOuttextwin2d 8,12,150,ZNetChatLine2,35
+; ============================================================================
+; Window 22: MICROPHONE / VOICE CHAT
+; ============================================================================
+DisplayMicOptns:
+  pushad
+  call ZNetPollGUI
+  popad
+  GUIDrawWindowBox 22,GUIMicDisp
 
-  ; Chat input box
-  GUIDisplayBBox 8,8,166,192,178,167
-  GUIOuttextwin2d 8,12,169,ZNetChatInput,30
+  ; Buttons for Voice Volume [-] and [+]
+  DrawGUIButton 22,10,103,28,115,GUINetTextMinus,101,0,0
+  DrawGUIButton 22,186,103,204,115,GUINetTextPlus,102,0,0
 
-  ; Hint
-  GUIDisplayText 8,8,183,GUINetTextHint
+  ; Checkboxes
+  GUIDisplayCheckboxu 22,10,19,NetVoiceOn,GUIMicTextEnable,0
+  GUIDisplayCheckboxu 22,10,33,NetVoicePTT,GUIMicTextPTT,0
+  GUIDisplayCheckboxu 22,10,47,NetVoiceDuck,GUIMicTextDuck,0
+
+  ; Press To Talk key bind box
+  GUIDisplayTextY 22,128,35,GUIMicTextKey
+  GUIDisplayBBox 22,156,31,196,43,167
+  GUIDisplayTextG 22,160,34,ZNetPTTKeyText
+
+  ; Microphone device selector + live level meter
+  GUIDisplayTextY 22,10,63,GUIMicTextDev
+  GUIDisplayBBox 22,10,72,188,83,167
+  GUIOuttextwin2d 22,14,75,ZNetMicText,28
+  GUIDisplayBBox 22,192,72,234,83,167
+  GUIDisplayTextG 22,196,75,ZNetMicStatText
+
+  ; Voice volume bar (25..200% mapped onto 150px bar: x=32..182)
+  GUIDisplayTextY 22,10,93,GUIMicTextVol
+  GUIDisplayTextG 22,96,93,ZNetVoiceVolText
+  GUIDisplayBBox 22,32,105,182,113,167
+  ; Filled bar width = (NetVoiceVol * 146) / 200
+  xor eax,eax
+  mov al,[NetVoiceVol]
+  imul eax,146
+  xor edx,edx
+  mov ecx,200
+  div ecx
+  cmp eax,2
+  jae .volok
+  mov eax,2
+.volok
+  cmp eax,146
+  jbe .volok2
+  mov eax,146
+.volok2
+  add eax,34
+  DrawGUIWinBox3 22,34,107,eax,111,221
+
+  ; Platform notes
+%ifdef __MSDOS__
+  GUIDisplayText 22,10,126,GUIMicTextDos1
+  GUIDisplayText 22,10,137,GUIMicTextDos2
+%else
+  GUIDisplayText 22,10,126,GUIMicTextWin1
+  GUIDisplayText 22,10,137,GUIMicTextWin2
+%endif
+  ret
+
+; ============================================================================
+; Window 23: CHAT HISTORY
+; ============================================================================
+DisplayChatOptns:
+  pushad
+  call ZNetPollGUI
+  popad
+  GUIDrawWindowBox 23,GUIChatDisp
+
+  ; Scroll UP / DOWN and SEND buttons
+  DrawGUIButton 23,221,26,237,42,GUIChatTextUp,103,0,0
+  DrawGUIButton 23,221,132,237,148,GUIChatTextDn,104,0,0
+  DrawGUIButton 23,196,154,236,166,GUINetTextSend,98,0,0
+
+  ; Header + count
+  GUIDisplayTextY 23,8,16,GUIChatTextTitle
+  GUIDisplayTextG 23,176,16,ZNetChatPageText
+
+  ; History box (11 visible rows, 10px spacing)
+  GUIDisplayBBox 23,8,26,218,148,167
+  GUIOuttextwin2d 23,12,30,ZNetChatView+0*36,34
+  GUIOuttextwin2d 23,12,40,ZNetChatView+1*36,34
+  GUIOuttextwin2d 23,12,50,ZNetChatView+2*36,34
+  GUIOuttextwin2d 23,12,60,ZNetChatView+3*36,34
+  GUIOuttextwin2d 23,12,70,ZNetChatView+4*36,34
+  GUIOuttextwin2d 23,12,80,ZNetChatView+5*36,34
+  GUIOuttextwin2d 23,12,90,ZNetChatView+6*36,34
+  GUIOuttextwin2d 23,12,100,ZNetChatView+7*36,34
+  GUIOuttextwin2d 23,12,110,ZNetChatView+8*36,34
+  GUIOuttextwin2d 23,12,120,ZNetChatView+9*36,34
+  GUIOuttextwin2d 23,12,130,ZNetChatView+10*36,34
+
+  ; Input box + hint
+  GUIDisplayBBox 23,8,154,192,166,167
+  GUIOuttextwin2d 23,12,157,ZNetChatInput,30
+  GUIDisplayText 23,8,173,GUIChatTextHint
   ret
 
 SECTION .data
-GUINetTextIP     db 'IP ADDRESS:',0
-GUINetTextPort   db 'PORT:',0
-GUINetTextDelay  db 'DELAY:',0
-GUINetTextHost   db 'HOST',0
-GUINetTextJoin   db 'JOIN',0
-GUINetTextStop   db 'STOP',0
-GUINetTextReady  db 'READY',0
-GUINetTextStart  db 'START',0
-GUINetTextScan   db 'SCAN LAN',0
-GUINetTextSync   db 'SYNC',0
-GUINetTextVoice  db 'VOICE',0
-GUINetTextPTT    db 'PTT[V]',0
-GUINetTextMic    db 'MIC:',0
-GUINetTextSend   db 'SEND',0
-GUINetTextMinus  db '-',0
-GUINetTextPlus   db '+',0
-GUINetTextStatus db 'STATE:',0
-GUINetTextChat   db 'LOBBY CHAT:',0
-GUINetTextHint   db 'T:CHAT  V:TALK  SYNC:FIX DESYNC',0
-GUINetDelayStr   db '2',0
+GUINetTextIP       db 'IP ADDRESS:',0
+GUINetTextPort     db 'PORT:',0
+GUINetTextDelay    db 'DELAY:',0
+GUINetTextHost     db 'HOST',0
+GUINetTextJoin     db 'JOIN',0
+GUINetTextStop     db 'STOP',0
+GUINetTextReady    db 'READY',0
+GUINetTextStart    db 'START',0
+GUINetTextScan     db 'SCAN LAN',0
+GUINetTextSync     db 'SYNC',0
+GUINetTextSend     db 'SEND',0
+GUINetTextMinus    db '-',0
+GUINetTextPlus     db '+',0
+GUINetTextStatus   db 'STATE:',0
+GUINetTextHintMic  db 'VOICE: NETPLAY -> MICROPHONE',0
+GUINetTextHintChat db 'LOGS:  NETPLAY -> CHAT',0
+GUINetTextHint     db 'IN GAME: T=CHAT  SYNC=FIX DESYNC',0
+GUINetDelayStr     db '2',0
+
+GUIMicTextEnable   db 'ENABLE VOICE CHAT',0
+GUIMicTextPTT      db 'PRESS TO TALK',0
+GUIMicTextKey      db 'KEY:',0
+GUIMicTextDuck     db 'DUCK GAME AUDIO',0
+GUIMicTextDev      db 'MICROPHONE DEVICE:',0
+GUIMicTextVol      db 'VOICE VOLUME:',0
+GUIMicTextWin1     db 'PRESS TO TALK OFF = AUTO VOX',0
+GUIMicTextWin2     db 'WORKS IN LOBBY AND IN GAME',0
+GUIMicTextDos1     db 'DOS: LISTEN ONLY [RX]',0
+GUIMicTextDos2     db 'VOLUME & DUCKING ACTIVE',0
+
+GUIChatTextTitle   db 'CHAT HISTORY:',0
+GUIChatTextUp      db '^',0
+GUIChatTextDn      db 'V',0
+GUIChatTextHint    db 'IN GAME: PRESS T TO QUICK CHAT',0
 SECTION .text
 
 SECTION .bss
@@ -5412,6 +5505,8 @@ GUIChipConfigDisp db 'CONFIGURE CHIPS',0
 GUIPathsDisp db 'SETUP PATHS',0
 GUISaveDisp db 'SAVE OPTIONS',0
 GUISpeedDisp db 'SPEED OPTIONS',0
+GUIMicDisp db 'MICROPHONE',0
+GUIChatDisp db 'CHAT HISTORY',0
 
 SECTION .bss
 GUIItemBoxColor resd 1

@@ -124,9 +124,11 @@ EXTSYM GUIJT_currentviewloc,GUIJT_currentcursloc,GUIJT_entries,ScreenShotFormat
 EXTSYM GUIJT_offset,GUIJT_viewable,GUIGenericJumpTo,SSAutoFire,SSPause
 EXTSYM ZNetActive,ZNetState,ZNetIsHost,ZNetNeedReset,ZNetStatusText
 EXTSYM ZNetP1RomText,ZNetPlayersText,ZNetMatchText,ZNetPingText,ZNetMicText,ZNetMicStatText
-EXTSYM ZNetChatLine0,ZNetChatLine1,ZNetChatLine2,ZNetChatInput
-EXTSYM NetIP,NetPort,NetDelay,NetVoiceOn,NetVoicePTT,ZNetHost,ZNetJoin,ZNetStop
-EXTSYM ZNetScanLAN,ZNetSyncState,ZNetVoiceToggle,ZNetMicCycle
+EXTSYM ZNetPTTKeyText,ZNetVoiceVolText,ZNetChatPageText
+EXTSYM ZNetChatLine0,ZNetChatLine1,ZNetChatLine2,ZNetChatView,ZNetChatInput
+EXTSYM NetIP,NetPort,NetDelay,NetVoiceOn,NetVoicePTT,NetVoiceVol,NetVoiceDuck,ZNetHost,ZNetJoin,ZNetStop
+EXTSYM ZNetScanLAN,ZNetSyncState,ZNetVoiceToggle,ZNetVoiceVolDec,ZNetVoiceVolInc,ZNetPTTStartBind,ZNetMicCycle
+EXTSYM ZNetChatScrollUp,ZNetChatScrollDown
 EXTSYM ZNetDelayDec,ZNetDelayInc,ZNetPollGUI,ZNetTickGUI,ZNetColdReset
 EXTSYM ZNetToggleReady,ZNetStartGame,ZNetSendChatFromGUI,ZNetNotifyReset
 EXTSYM ZNetBeginRemoteReset,ZNetEndRemoteReset
@@ -220,6 +222,8 @@ EXTSYM BilinearFilter,GUIBIFIL,drawscreenwin,blinit
 ;           19 = Paths
 ;           20 = Saves
 ;           21 = Speed
+;           22 = Microphone / Voice Chat
+;           23 = Chat History
 
 SECTION .data
 
@@ -228,11 +232,7 @@ MenuDat1 db 12, 3,1,1,1,1,1,1,1,1,1,0,1,2,0
 MenuDat2 db 8,  3,1,1,0,1,1,1,0,2,0
 MenuDat3 db 10, 3,0,1,1,0,1,1,1,1,1,2,0
 MenuDat4 db 2,  3,1,2,0
-%ifndef __MSDOS__
-MenuDat5 db 0,  2,0,0
-%else
-MenuDat5 db 1,  3,2,0
-%endif
+MenuDat5 db 2,  3,1,2,0
 MenuDat6 db 6,  3,1,1,1,1,0,2,0
 
 NEWSYM GUIPrevMenuData,
@@ -276,13 +276,9 @@ GUICheatMenuData:
   db 1,'BROWSE      ',0
   db 1,'SEARCH      ',0
 GUINetPlayMenuData:
-%ifndef __MSDOS__
   db 1,'LAN / UDP   ',0
-  db 0,'------------',0
-%else
-  db 1,'LAN / UDP   ',0
-  db 0,'------------',0
-%endif
+  db 1,'MICROPHONE  ',0
+  db 1,'CHAT        ',0
 GUIMiscMenuData:
   db 1,'MISC KEYS   ',0
   db 1,'GUI OPTS    ',0
@@ -293,11 +289,11 @@ GUIMiscMenuData:
   db 1,'ABOUT       ',0
 
 ; Window sizes and positions
-;                LOAD STAT INPT OPT  VID  SND  CHT  NET  GMKEY GUIOP ABT  RSET SRC  STCN MOVE CMBO ADDO CHIP PATH SAVE SPED
-GUIwinposxo dd 0,6   ,65  ,33  ,42  ,5   ,22  ,6   ,6   ,8    ,5    ,33  ,56  ,64  ,56  ,5   ,3   ,28  ,48  ,6    ,28  ,53
-GUIwinposyo dd 0,20  ,70  ,20  ,20  ,20  ,20  ,20  ,18  ,30   ,20   ,20  ,60  ,30  ,60  ,20  ,20  ,60  ,60  ,20   ,30  ,20
-GUIwinsizex dd 0,244 ,126 ,205 ,180 ,245 ,212 ,244 ,244 ,240  ,245  ,190 ,144 ,128 ,144 ,246 ,250 ,200 ,160 ,244  ,200 ,150
-GUIwinsizey dd 0,190 ,68  ,192 ,190 ,190 ,188 ,191 ,196 ,170  ,150  ,190 ,42  ,40  ,42  ,190 ,190 ,120 ,100 ,190  ,168 ,180
+;                LOAD STAT INPT OPT  VID  SND  CHT  NET  GMKEY GUIOP ABT  RSET SRC  STCN MOVE CMBO ADDO CHIP PATH SAVE SPED MIC  CHAT
+GUIwinposxo dd 0,6   ,65  ,33  ,42  ,5   ,22  ,6   ,6   ,8    ,5    ,33  ,56  ,64  ,56  ,5   ,3   ,28  ,48  ,6    ,28  ,53  ,6   ,6
+GUIwinposyo dd 0,20  ,70  ,20  ,20  ,20  ,20  ,20  ,20  ,30   ,20   ,20  ,60  ,30  ,60  ,20  ,20  ,60  ,60  ,20   ,30  ,20  ,28  ,20
+GUIwinsizex dd 0,244 ,126 ,205 ,180 ,245 ,212 ,244 ,244 ,240  ,245  ,190 ,144 ,128 ,144 ,246 ,250 ,200 ,160 ,244  ,200 ,150 ,244 ,244
+GUIwinsizey dd 0,190 ,68  ,192 ,190 ,190 ,188 ,191 ,172 ,170  ,150  ,190 ,42  ,40  ,42  ,190 ,190 ,120 ,100 ,190  ,168 ,180 ,154 ,188
 NEWSYM GUIwinptr, db 0
 
 NEWSYM WaterOn,  db 1
@@ -321,9 +317,9 @@ SECTION .bss
 NEWSYM CombinDataGlob, resb 3300 ; 20-name, 42-combo, 2-key#, 1-P#, 1-ff
 NEWSYM CombinDataLocl, resb 3300
 
-NEWSYM GUIwinorder, resb 22
-GUIwinpos   resb 22
-NEWSYM GUIwinactiv, resb 22
+NEWSYM GUIwinorder, resb 24
+GUIwinpos   resb 24
+NEWSYM GUIwinactiv, resb 24
 ViewBuffer  resb 50*32
 
 GUItextcolor resb 5
@@ -624,10 +620,9 @@ LoadDetermine:
   mov byte[GUICheatMenuData+14],1
   mov byte[GUICheatMenuData+14*2],1
   mov byte[GUIMiscMenuData+14*2],1
-  mov byte[GUINetPlayMenuData],1             ; Enable LAN/UDP Netplay option
-%ifdef __MSDOS__
-  mov byte[GUINetPlayMenuData+14],0
-%endif
+  mov byte[GUINetPlayMenuData],1             ; Enable LAN / UDP
+  mov byte[GUINetPlayMenuData+14],1          ; Enable MICROPHONE
+  mov byte[GUINetPlayMenuData+14*2],1        ; Enable CHAT
   cmp byte[romloadskip],0
   je .noromloaded
   mov byte[GUIGameMenuData+14],2
@@ -1866,6 +1861,8 @@ GUITryMenuItem:                     ; Defines which menu item calls what window 
   cmp byte[GUIcmenupos],5
   jne near .nonet
   GUICheckMenuItem 8, 0            ; LAN / UDP Netplay
+  GUICheckMenuItem 22, 1           ; Microphone / Voice Chat
+  GUICheckMenuItem 23, 2           ; Chat History
 .nonet
   cmp byte[GUIcmenupos],6
   jne near .nomisc
@@ -2032,6 +2029,16 @@ DisplayBoxes:                        ; Displays window when item is clicked
   call DisplayGUISpeed
   jmp .finstuff
 .nospeed
+  cmp al,22
+  jne .nomicwin
+  call DisplayMicOptns
+  jmp .finstuff
+.nomicwin
+  cmp al,23
+  jne .nochatwin
+  call DisplayChatOptns
+  jmp .finstuff
+.nochatwin
 .finstuff
   pop esi
   inc esi
@@ -2317,11 +2324,7 @@ DisplayMenu:
 .nomenu4
   cmp byte[GUIcmenupos],5
   jne near .nomenu5
-%ifdef __MSDOS__
-  GUIDrawMenuM 140,16,10,2,GUINetPlayMenuData,142,145,22,39,48 ;19+2*10
-%else
-  GUIDrawMenuM 140,16,10,1,GUINetPlayMenuData,142,145,22,29,48 ;19+1*10
-%endif
+  GUIDrawMenuM 140,16,10,3,GUINetPlayMenuData,142,145,22,49,48 ;19+3*10
   mov dword[GUICYLocPtr],MenuDat5
 .nomenu5
   cmp byte[GUIcmenupos],6

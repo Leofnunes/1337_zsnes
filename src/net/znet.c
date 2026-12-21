@@ -135,6 +135,9 @@ char NetPort[6] = "7845";
 unsigned char NetDelay = 2;
 unsigned char NetVoiceOn = 0;
 unsigned char NetVoicePTT = 1;
+unsigned char NetVoicePTTKey = 47;
+unsigned char NetVoiceVol = 100;
+unsigned char NetVoiceDuck = 0;
 unsigned char WinMicDev = 0;
 static void copyvid(void) {}
 static size_t zst_save_mem_compressed(unsigned char *out_buf, size_t max_out) {
@@ -172,10 +175,22 @@ char ZNetMicStatText[8] = "OFF";
 char ZNetMicText[32] = "DOS: LISTEN ONLY [RX]";
 char ZNetMicStatText[8] = "RX";
 #endif
+char ZNetPTTKeyText[8] = "V";
+char ZNetVoiceVolText[6] = "100%";
+char ZNetChatPageText[12] = "0/0";
 char ZNetChatLine0[44] = "";
 char ZNetChatLine1[44] = "";
 char ZNetChatLine2[44] = "";
+char ZNetChatView[11][36];
 char ZNetChatInput[36] = "";
+unsigned char ZNetPTTCapturing = 0;
+
+/* Full chat history ring buffer (32 messages, 11 visible at a time) */
+#define ZNET_CHAT_HIST_MAX  32
+#define ZNET_CHAT_VIS_ROWS  11
+static char s_chat_hist[ZNET_CHAT_HIST_MAX][36];
+static int  s_chat_count = 0;
+static int  s_chat_scroll = 0; /* 0 = newest at bottom */
 
 /* Per-player ring slot */
 typedef struct {
@@ -257,6 +272,7 @@ static uint8_t  s_voice_enc_idx = 0;
 static uint8_t  s_voice_vox_hold = 0;
 static uint32_t s_voice_gain_q8 = 1024u; /* 4.0x initial TX gain (range 1.0x..8.0x) */
 static uint32_t s_voice_last_rx_ms = 0;
+static uint8_t  s_voice_last_speaker = 0;
 static uint8_t  s_voice_dos_locked = 0;
 static const uint32_t s_sound_rates[7] = { 8000u, 11025u, 22050u, 44100u, 16000u, 32000u, 48000u };
 
@@ -345,6 +361,42 @@ static void znet_redraw_osd(void) {
 #endif
 }
 
+static void znet_refresh_chat_view(void) {
+  int max_scroll = (s_chat_count > ZNET_CHAT_VIS_ROWS) ? (s_chat_count - ZNET_CHAT_VIS_ROWS) : 0;
+  int start, r;
+  if (s_chat_scroll > max_scroll) s_chat_scroll = max_scroll;
+  if (s_chat_scroll < 0) s_chat_scroll = 0;
+  start = s_chat_count - ZNET_CHAT_VIS_ROWS - s_chat_scroll;
+  if (start < 0) start = 0;
+  for (r = 0; r < ZNET_CHAT_VIS_ROWS; r++) {
+    int idx = start + r;
+    if (idx < s_chat_count) {
+      strncpy(ZNetChatView[r], s_chat_hist[idx], 35);
+      ZNetChatView[r][35] = '\0';
+    } else {
+      ZNetChatView[r][0] = '\0';
+    }
+  }
+  if (s_chat_count == 0) {
+    strcpy(ZNetChatPageText, "0/0");
+  } else {
+    int last = start + ZNET_CHAT_VIS_ROWS;
+    if (last > s_chat_count) last = s_chat_count;
+    snprintf(ZNetChatPageText, sizeof(ZNetChatPageText), "%d-%d/%d", start + 1, last, s_chat_count);
+  }
+}
+
+void ZNetChatScrollUp(void) {
+  int max_scroll = (s_chat_count > ZNET_CHAT_VIS_ROWS) ? (s_chat_count - ZNET_CHAT_VIS_ROWS) : 0;
+  if (s_chat_scroll < max_scroll) s_chat_scroll++;
+  znet_refresh_chat_view();
+}
+
+void ZNetChatScrollDown(void) {
+  if (s_chat_scroll > 0) s_chat_scroll--;
+  znet_refresh_chat_view();
+}
+
 static void znet_push_chat(int sender_slot, const char *text) {
   char line[44];
   char clean[36];
@@ -362,6 +414,18 @@ static void znet_push_chat(int sender_slot, const char *text) {
   ZNetChatLine1[sizeof(ZNetChatLine1) - 1] = '\0';
   strncpy(ZNetChatLine2, line, sizeof(ZNetChatLine2) - 1);
   ZNetChatLine2[sizeof(ZNetChatLine2) - 1] = '\0';
+
+  if (s_chat_count < ZNET_CHAT_HIST_MAX) {
+    strncpy(s_chat_hist[s_chat_count], line, 35);
+    s_chat_hist[s_chat_count][35] = '\0';
+    s_chat_count++;
+  } else {
+    memmove(&s_chat_hist[0], &s_chat_hist[1], (ZNET_CHAT_HIST_MAX - 1) * sizeof(s_chat_hist[0]));
+    strncpy(s_chat_hist[ZNET_CHAT_HIST_MAX - 1], line, 35);
+    s_chat_hist[ZNET_CHAT_HIST_MAX - 1][35] = '\0';
+  }
+  s_chat_scroll = 0;
+  znet_refresh_chat_view();
 
   if (ZNetState == ZNET_STATE_PLAYING && !ZNetChatOpen) {
     znet_show_osd(line, 240);
@@ -981,33 +1045,43 @@ void ZNetVoiceMixInt16(short *buf, int total_samples, unsigned int sample_rate, 
   if (sample_rate < 8000u) sample_rate = 8000u;
   step = (ZNET_VOICE_RATE << 16) / sample_rate;
   frames = stereo ? (total_samples >> 1) : total_samples;
+  {
+    /* NetVoiceVol 100% = 2x boost (512 in Q8), 200% = 4x boost (1024 in Q8) */
+    int32_t vol_q8 = (int32_t)((NetVoiceVol < 25) ? 25 : (NetVoiceVol > 200 ? 200 : NetVoiceVol));
+    int32_t gain_q8 = (vol_q8 * 512) / 100;
+    int duck = NetVoiceDuck ? 1 : 0;
 
-  for (i = 0; i < frames; i++) {
-    int32_t frac = (int32_t)(s_voice_phase & 0xFFFFu);
-    int32_t v = (int32_t)s_voice_cur + ((((int32_t)s_voice_next - (int32_t)s_voice_cur) * frac) >> 16);
-    v <<= 1; /* 2x playback boost so voice cuts cleanly over SNES audio */
-    if (v > 32767) v = 32767; else if (v < -32768) v = -32768;
-    if (stereo) {
-      int32_t l = (int32_t)buf[i * 2] + v;
-      int32_t r = (int32_t)buf[i * 2 + 1] + v;
-      if (l > 32767) l = 32767; else if (l < -32768) l = -32768;
-      if (r > 32767) r = 32767; else if (r < -32768) r = -32768;
-      buf[i * 2] = (short)l;
-      buf[i * 2 + 1] = (short)r;
-    } else {
-      int32_t m = (int32_t)buf[i] + v;
-      if (m > 32767) m = 32767; else if (m < -32768) m = -32768;
-      buf[i] = (short)m;
-    }
-    s_voice_phase += step;
-    while (s_voice_phase >= 65536u) {
-      s_voice_phase -= 65536u;
-      s_voice_cur = s_voice_next;
-      if (rd != wr) {
-        s_voice_next = s_voice_ring[rd & ZNET_VOICE_RING_MASK];
-        rd++;
+    for (i = 0; i < frames; i++) {
+      int32_t frac = (int32_t)(s_voice_phase & 0xFFFFu);
+      int32_t v = (int32_t)s_voice_cur + ((((int32_t)s_voice_next - (int32_t)s_voice_cur) * frac) >> 16);
+      v = (v * gain_q8) >> 8;
+      if (v > 32767) v = 32767; else if (v < -32768) v = -32768;
+      if (stereo) {
+        int32_t g0 = (int32_t)buf[i * 2];
+        int32_t g1 = (int32_t)buf[i * 2 + 1];
+        if (duck) { g0 = (g0 * 5) >> 3; g1 = (g1 * 5) >> 3; }
+        g0 += v; g1 += v;
+        if (g0 > 32767) g0 = 32767; else if (g0 < -32768) g0 = -32768;
+        if (g1 > 32767) g1 = 32767; else if (g1 < -32768) g1 = -32768;
+        buf[i * 2] = (short)g0;
+        buf[i * 2 + 1] = (short)g1;
       } else {
-        s_voice_next = 0;
+        int32_t g = (int32_t)buf[i];
+        if (duck) g = (g * 5) >> 3;
+        g += v;
+        if (g > 32767) g = 32767; else if (g < -32768) g = -32768;
+        buf[i] = (short)g;
+      }
+      s_voice_phase += step;
+      while (s_voice_phase >= 65536u) {
+        s_voice_phase -= 65536u;
+        s_voice_cur = s_voice_next;
+        if (rd != wr) {
+          s_voice_next = s_voice_ring[rd & ZNET_VOICE_RING_MASK];
+          rd++;
+        } else {
+          s_voice_next = 0;
+        }
       }
     }
   }
@@ -1038,27 +1112,37 @@ void ZNetVoiceMixDOS(void) {
   total = BufferSizeB;
   stereo = StereoSound;
   frames = stereo ? (total >> 1) : total;
+  {
+    int32_t vol_q8 = (int32_t)((NetVoiceVol < 25) ? 25 : (NetVoiceVol > 200 ? 200 : NetVoiceVol));
+    int32_t gain_q8 = (vol_q8 * 512) / 100;
+    int duck = NetVoiceDuck ? 1 : 0;
 
-  for (i = 0; i < frames; i++) {
-    int32_t frac = (int32_t)(s_voice_phase & 0xFFFFu);
-    int32_t v = (int32_t)s_voice_cur + ((((int32_t)s_voice_next - (int32_t)s_voice_cur) * frac) >> 16);
-    v <<= 1; /* 2x playback boost so voice cuts cleanly over SNES audio */
-    if (v > 32767) v = 32767; else if (v < -32768) v = -32768;
-    if (stereo) {
-      DSPBuffer[i * 2]     += (int)v;
-      DSPBuffer[i * 2 + 1] += (int)v;
-    } else {
-      DSPBuffer[i] += (int)v;
-    }
-    s_voice_phase += step;
-    while (s_voice_phase >= 65536u) {
-      s_voice_phase -= 65536u;
-      s_voice_cur = s_voice_next;
-      if (rd != wr) {
-        s_voice_next = s_voice_ring[rd & ZNET_VOICE_RING_MASK];
-        rd++;
+    for (i = 0; i < frames; i++) {
+      int32_t frac = (int32_t)(s_voice_phase & 0xFFFFu);
+      int32_t v = (int32_t)s_voice_cur + ((((int32_t)s_voice_next - (int32_t)s_voice_cur) * frac) >> 16);
+      v = (v * gain_q8) >> 8;
+      if (v > 32767) v = 32767; else if (v < -32768) v = -32768;
+      if (stereo) {
+        if (duck) {
+          DSPBuffer[i * 2]     = (DSPBuffer[i * 2] * 5) >> 3;
+          DSPBuffer[i * 2 + 1] = (DSPBuffer[i * 2 + 1] * 5) >> 3;
+        }
+        DSPBuffer[i * 2]     += (int)v;
+        DSPBuffer[i * 2 + 1] += (int)v;
       } else {
-        s_voice_next = 0;
+        if (duck) DSPBuffer[i] = (DSPBuffer[i] * 5) >> 3;
+        DSPBuffer[i] += (int)v;
+      }
+      s_voice_phase += step;
+      while (s_voice_phase >= 65536u) {
+        s_voice_phase -= 65536u;
+        s_voice_cur = s_voice_next;
+        if (rd != wr) {
+          s_voice_next = s_voice_ring[rd & ZNET_VOICE_RING_MASK];
+          rd++;
+        } else {
+          s_voice_next = 0;
+        }
       }
     }
   }
@@ -1414,10 +1498,90 @@ static void znet_send_voice_pkt(const int16_t *pcm, int raw_peak) {
   znet_broadcast(pkt, ZNET_VOICE_PKT_LEN, -1);
 }
 
+static const char *znet_scancode_name(unsigned char sc) {
+  switch (sc) {
+    case 2: return "1"; case 3: return "2"; case 4: return "3"; case 5: return "4";
+    case 6: return "5"; case 7: return "6"; case 8: return "7"; case 9: return "8";
+    case 10: return "9"; case 11: return "0"; case 12: return "-"; case 13: return "=";
+    case 15: return "TAB"; case 16: return "Q"; case 17: return "W"; case 18: return "E";
+    case 19: return "R"; case 20: return "T"; case 21: return "Y"; case 22: return "U";
+    case 23: return "I"; case 24: return "O"; case 25: return "P";
+    case 29: return "LCTRL"; case 30: return "A"; case 31: return "S"; case 32: return "D";
+    case 33: return "F"; case 34: return "G"; case 35: return "H"; case 36: return "J";
+    case 37: return "K"; case 38: return "L";
+    case 42: return "LSHFT"; case 44: return "Z"; case 45: return "X"; case 46: return "C";
+    case 47: return "V"; case 48: return "B"; case 49: return "N"; case 50: return "M";
+    case 54: return "RSHFT"; case 56: return "LALT"; case 57: return "SPACE";
+    case 58: return "CAPS"; case 59: return "F1"; case 60: return "F2"; case 61: return "F3";
+    case 62: return "F4"; case 63: return "F5"; case 64: return "F6"; case 65: return "F7";
+    case 66: return "F8"; case 67: return "F9"; case 68: return "F10";
+    default: return "KEY";
+  }
+}
+
+static void znet_refresh_voice_ui(void) {
+  if (NetVoiceVol < 25) NetVoiceVol = 25;
+  if (NetVoiceVol > 200) NetVoiceVol = 200;
+  snprintf(ZNetVoiceVolText, sizeof(ZNetVoiceVolText), "%u%%", (unsigned)NetVoiceVol);
+  if (ZNetPTTCapturing) {
+    strcpy(ZNetPTTKeyText, "...");
+  } else {
+    snprintf(ZNetPTTKeyText, sizeof(ZNetPTTKeyText), "%s", znet_scancode_name(NetVoicePTTKey));
+  }
+}
+
+void ZNetVoiceVolDec(void) {
+  if (NetVoiceVol > 25) NetVoiceVol = (unsigned char)((NetVoiceVol <= 50) ? 25 : (NetVoiceVol - 25));
+  znet_refresh_voice_ui();
+}
+
+void ZNetVoiceVolInc(void) {
+  if (NetVoiceVol < 200) NetVoiceVol = (unsigned char)((NetVoiceVol >= 175) ? 200 : (NetVoiceVol + 25));
+  znet_refresh_voice_ui();
+}
+
+void ZNetPTTStartBind(void) {
+  ZNetPTTCapturing = 1;
+  znet_refresh_voice_ui();
+}
+
+static void znet_poll_ptt_bind(void) {
+#if !defined(ZNET_STANDALONE)
+  int sc;
+  if (!ZNetPTTCapturing) return;
+  for (sc = 1; sc < 90; sc++) {
+    if (pressed[sc] == 1) {
+      if (sc == 1) { /* ESC cancels bind */
+        ZNetPTTCapturing = 0;
+        pressed[1] = 2;
+      } else {
+        NetVoicePTTKey = (unsigned char)sc;
+        ZNetPTTCapturing = 0;
+      }
+      znet_refresh_voice_ui();
+      return;
+    }
+  }
+#endif
+}
+
+static int znet_is_ptt_down(void) {
+  unsigned char sc = NetVoicePTTKey ? NetVoicePTTKey : 47;
+  if (pressed[sc]) return 1;
+#if defined(__WIN32__) && !defined(ZNET_STANDALONE)
+  {
+    UINT vk = MapVirtualKeyA((UINT)sc, 1); /* MAPVK_VSC_TO_VK */
+    if (vk != 0 && (GetAsyncKeyState((int)vk) & 0x8000)) return 1;
+  }
+#endif
+  return 0;
+}
+
 static void znet_voice_poll_capture(void) {
 #if defined(__WIN32__) && !defined(ZNET_STANDALONE)
   int i, can_tx;
   uint32_t now;
+  znet_poll_ptt_bind();
   if (!NetVoiceOn) {
     if (s_micOpen) znet_mic_close();
     else { s_micErr = 0; znet_mic_update_stat(0); }
@@ -1447,8 +1611,8 @@ static void znet_voice_poll_capture(void) {
       else s_micPeak = (s_micPeak * 3) >> 2;
 
       if (NetVoicePTT) {
-        if (!ZNetChatOpen) {
-          talk = (pressed[47] != 0) || ((GetAsyncKeyState('V') & 0x8000) != 0);
+        if (!ZNetChatOpen && !ZNetPTTCapturing) {
+          talk = znet_is_ptt_down();
         }
       } else {
         if (peak >= 260) s_voice_vox_hold = 10;
@@ -1853,9 +2017,16 @@ static void znet_drain_packets(void) {
         uint8_t idx = buf[8];
         uint16_t nsamp = rd16(buf + 9);
         if (nsamp == ZNET_VOICE_FRAME) {
+          int who = (buf[3] >= 1 && buf[3] <= ZNET_MAX_PLAYERS) ? buf[3] : (slot + 1);
           ZNetImaDecode(buf + ZNET_VOICE_HDR_LEN, ZNET_VOICE_FRAME, pcm, pred, idx);
           znet_voice_push_rx(pcm, ZNET_VOICE_FRAME);
           s_voice_last_rx_ms = now;
+          s_voice_last_speaker = (uint8_t)who;
+          if (ZNetState == ZNET_STATE_PLAYING && !ZNetChatOpen && MessageOn < 20) {
+            char spk[16];
+            snprintf(spk, sizeof(spk), "[MIC P%d]", who);
+            znet_show_osd(spk, 30);
+          }
         }
       }
       continue;
@@ -2578,6 +2749,8 @@ void ZNetPollGUI(void) {
     znet_refresh_local_rom();
     znet_update_lobby_display();
   }
+  znet_poll_ptt_bind();
+  znet_refresh_voice_ui();
 
   if (ZNetState == ZNET_STATE_IDLE && s_scanning) {
     znet_drain_packets();
@@ -2632,6 +2805,8 @@ void ZNetPollGUI(void) {
 
 void ZNetTickGUI(void) {
   uint32_t now;
+  znet_poll_ptt_bind();
+  znet_refresh_voice_ui();
   if (ZNetState == ZNET_STATE_LOBBY) {
     now = znet_now_ms();
     znet_drain_packets();
