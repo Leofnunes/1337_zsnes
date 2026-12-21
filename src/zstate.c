@@ -67,6 +67,86 @@ extern unsigned char cacheud, ccud, intrset, cycpl, cycphb, xdbt, xpbt, xp;
 extern unsigned char xe, xirqb, debugger, curnmi;
 extern unsigned short curypos, stackand, stackor, xat, xst, xdt, xxt, xyt, xpc;
 extern unsigned int Curtableaddr, cycpblt;
+extern bool DSP2Enable, DSP3Enable, OBCEnable, SDD1Enable, RTCEnable;
+extern unsigned int SetaCmdEnable;
+extern unsigned char dsp2buffer[256], dsp2enforcerQueue[8*512], dsp2enforcer[8];
+extern unsigned char dsp2f03KeyLo, dsp2f03KeyHi;
+extern unsigned int dsp2enforcerReaderCursor, dsp2enforcerWriterCursor;
+extern unsigned int dsp2state, dsp2input, dsp2inputTemp, dsp2f0dSizeOrg, dsp2f0dSizeNew;
+extern unsigned char SDD1BankA, SDD1BankB, SDD1BankC, SDD1BankD;
+extern unsigned int Sdd1Mode, Sdd1Bank, Sdd1Addr, Sdd1NewAddr;
+extern unsigned char RTCData[16];
+extern unsigned int RTCPtr, RTCPtr2, RTCRest;
+void dsp3_copy_state(unsigned char **buf, void (*copy_func)(unsigned char **, void *, unsigned int), int is_load);
+void obc1_copy_state(unsigned char **buf, void (*copy_func)(unsigned char **, void *, unsigned int));
+
+#define ZLX_FLAG_SETA  (1u << 0)
+#define ZLX_FLAG_DSP2  (1u << 1)
+#define ZLX_FLAG_DSP3  (1u << 2)
+#define ZLX_FLAG_OBC1  (1u << 3)
+#define ZLX_FLAG_SDD1  (1u << 4)
+#define ZLX_FLAG_RTC   (1u << 5)
+
+static unsigned int get_ext_chip_flags(void)
+{
+  unsigned int flags = 0;
+  if (SETAEnable) flags |= ZLX_FLAG_SETA;
+  if (DSP2Enable) flags |= ZLX_FLAG_DSP2;
+  if (DSP3Enable) flags |= ZLX_FLAG_DSP3;
+  if (OBCEnable)  flags |= ZLX_FLAG_OBC1;
+  if (SDD1Enable) flags |= ZLX_FLAG_SDD1;
+  if (RTCEnable)  flags |= ZLX_FLAG_RTC;
+  return flags;
+}
+
+static void copy_ext_chip_data(unsigned char **buffer, void (*copy_func)(unsigned char **, void *, size_t), unsigned int flags, int is_load)
+{
+  if (flags & ZLX_FLAG_SETA)
+  {
+    copy_func(buffer, &SetaCmdEnable, sizeof(SetaCmdEnable));
+  }
+  if (flags & ZLX_FLAG_DSP2)
+  {
+    copy_func(buffer, dsp2buffer, sizeof(dsp2buffer));
+    copy_func(buffer, dsp2enforcerQueue, sizeof(dsp2enforcerQueue));
+    copy_func(buffer, dsp2enforcer, sizeof(dsp2enforcer));
+    copy_func(buffer, &dsp2f03KeyLo, sizeof(dsp2f03KeyLo));
+    copy_func(buffer, &dsp2f03KeyHi, sizeof(dsp2f03KeyHi));
+    copy_func(buffer, &dsp2enforcerReaderCursor, sizeof(dsp2enforcerReaderCursor));
+    copy_func(buffer, &dsp2enforcerWriterCursor, sizeof(dsp2enforcerWriterCursor));
+    copy_func(buffer, &dsp2state, sizeof(dsp2state));
+    copy_func(buffer, &dsp2input, sizeof(dsp2input));
+    copy_func(buffer, &dsp2inputTemp, sizeof(dsp2inputTemp));
+    copy_func(buffer, &dsp2f0dSizeOrg, sizeof(dsp2f0dSizeOrg));
+    copy_func(buffer, &dsp2f0dSizeNew, sizeof(dsp2f0dSizeNew));
+  }
+  if (flags & ZLX_FLAG_DSP3)
+  {
+    dsp3_copy_state(buffer, (void (*)(unsigned char **, void *, unsigned int))copy_func, is_load);
+  }
+  if (flags & ZLX_FLAG_OBC1)
+  {
+    obc1_copy_state(buffer, (void (*)(unsigned char **, void *, unsigned int))copy_func);
+  }
+  if (flags & ZLX_FLAG_SDD1)
+  {
+    copy_func(buffer, &SDD1BankA, sizeof(SDD1BankA));
+    copy_func(buffer, &SDD1BankB, sizeof(SDD1BankB));
+    copy_func(buffer, &SDD1BankC, sizeof(SDD1BankC));
+    copy_func(buffer, &SDD1BankD, sizeof(SDD1BankD));
+    copy_func(buffer, &Sdd1Mode, sizeof(Sdd1Mode));
+    copy_func(buffer, &Sdd1Bank, sizeof(Sdd1Bank));
+    copy_func(buffer, &Sdd1Addr, sizeof(Sdd1Addr));
+    copy_func(buffer, &Sdd1NewAddr, sizeof(Sdd1NewAddr));
+  }
+  if (flags & ZLX_FLAG_RTC)
+  {
+    copy_func(buffer, RTCData, sizeof(RTCData));
+    copy_func(buffer, &RTCPtr, sizeof(RTCPtr));
+    copy_func(buffer, &RTCPtr2, sizeof(RTCPtr2));
+    copy_func(buffer, &RTCRest, sizeof(RTCRest));
+  }
+}
 
 static void copy_snes_data(unsigned char **buffer, void (*copy_func)(unsigned char **, void *, size_t))
 {
@@ -300,6 +380,7 @@ static void copy_state_data(unsigned char *buffer, void (*copy_func)(unsigned ch
       copy_func(&buffer, &tempedi, 4);
       copy_func(&buffer, &tempedx, 4);
       copy_func(&buffer, &tempebp, 4);
+      copy_ext_chip_data(&buffer, copy_func, get_ext_chip_flags(), (method == csm_load_rewind));
     }
   }
 }
@@ -817,6 +898,107 @@ size_t zst_save_mem_compressed(unsigned char *out_buf, size_t max_out)
   return result;
 }
 
+static void write_ext_chip_trailer(FILE *fp)
+{
+  unsigned int flags = get_ext_chip_flags();
+  size_t paylen = 0;
+  unsigned char *buf = 0;
+  if (!flags) return;
+
+  state_size = 0;
+  copy_ext_chip_data(&buf, state_size_tally, flags, 0);
+  paylen = state_size;
+  if (paylen == 0 || paylen > (1024u * 1024u)) return;
+
+  buf = (unsigned char *)malloc(paylen);
+  if (!buf) return;
+
+  {
+    unsigned char *p = buf;
+    unsigned char hdr[12];
+    copy_ext_chip_data(&p, memcpyinc, flags, 0);
+    hdr[0] = 'Z'; hdr[1] = 'L'; hdr[2] = 'X'; hdr[3] = '1';
+    hdr[4] = (unsigned char)(flags & 0xFF);
+    hdr[5] = (unsigned char)((flags >> 8) & 0xFF);
+    hdr[6] = (unsigned char)((flags >> 16) & 0xFF);
+    hdr[7] = (unsigned char)((flags >> 24) & 0xFF);
+    hdr[8] = (unsigned char)(paylen & 0xFF);
+    hdr[9] = (unsigned char)((paylen >> 8) & 0xFF);
+    hdr[10] = (unsigned char)((paylen >> 16) & 0xFF);
+    hdr[11] = (unsigned char)((paylen >> 24) & 0xFF);
+    fwrite(hdr, 1, sizeof(hdr), fp);
+    fwrite(buf, 1, paylen, fp);
+  }
+  free(buf);
+}
+
+static void read_ext_chip_trailer(FILE *fp, bool is_compressed)
+{
+  long cur_pos = ftell(fp);
+  long end_pos;
+  long remaining;
+  unsigned char hdr[12];
+  unsigned int flags, paylen, expected_len, active_flags;
+  unsigned char *buf = 0;
+  const long thumb_size = 64 * 56 * 2;
+
+  if (cur_pos < 0) return;
+  if (fseek(fp, 0, SEEK_END) != 0) return;
+  end_pos = ftell(fp);
+  if (end_pos < cur_pos) { fseek(fp, cur_pos, SEEK_SET); return; }
+  remaining = end_pos - cur_pos;
+
+  if (fseek(fp, cur_pos, SEEK_SET) != 0) return;
+  if (remaining < 12) return;
+
+  if (fread(hdr, 1, 12, fp) != 12) { fseek(fp, cur_pos, SEEK_SET); return; }
+  if (memcmp(hdr, "ZLX1", 4) != 0)
+  {
+    if (!is_compressed && remaining >= thumb_size + 12)
+    {
+      if (fseek(fp, cur_pos + thumb_size, SEEK_SET) == 0 && fread(hdr, 1, 12, fp) == 12 &&
+          memcmp(hdr, "ZLX1", 4) == 0)
+      {
+        remaining -= thumb_size;
+      }
+      else
+      {
+        fseek(fp, cur_pos, SEEK_SET);
+        return;
+      }
+    }
+    else
+    {
+      fseek(fp, cur_pos, SEEK_SET);
+      return;
+    }
+  }
+
+  flags = (unsigned int)hdr[4] | ((unsigned int)hdr[5] << 8) | ((unsigned int)hdr[6] << 16) | ((unsigned int)hdr[7] << 24);
+  paylen = (unsigned int)hdr[8] | ((unsigned int)hdr[9] << 8) | ((unsigned int)hdr[10] << 16) | ((unsigned int)hdr[11] << 24);
+  active_flags = get_ext_chip_flags();
+
+  state_size = 0;
+  copy_ext_chip_data(&buf, state_size_tally, flags, 0);
+  expected_len = (unsigned int)state_size;
+
+  if (paylen > 0 && paylen == expected_len && (long)paylen <= remaining - 12 && flags == active_flags)
+  {
+    buf = (unsigned char *)malloc(paylen);
+    if (buf)
+    {
+      if (fread(buf, 1, paylen, fp) == paylen)
+      {
+        unsigned char *p = buf;
+        copy_ext_chip_data(&p, memcpyrinc, flags, 1);
+      }
+      free(buf);
+    }
+  }
+
+  fseek(fp, cur_pos, SEEK_SET);
+}
+
 void zst_save(FILE *fp, bool Thumbnail, bool Compress)
 {
   PrepareOffset();
@@ -847,6 +1029,8 @@ void zst_save(FILE *fp, bool Thumbnail, bool Compress)
       fwrite(PrevPicture, 1, 64*56*sizeof(unsigned short), fp);
     }
   }
+
+  write_ext_chip_trailer(fp);
 
   if (SFXEnable)
   {
@@ -1070,6 +1254,11 @@ bool zst_load(FILE *fp, size_t Compressed)
   {
     RestoreSA1(); //Convert back SA-1 stuff
     SA1UpdateDPageC();
+  }
+
+  if (zst_version == 143 || Compressed)
+  {
+    read_ext_chip_trailer(fp, (bool)(Compressed != 0));
   }
 
   if (SDD1Enable)

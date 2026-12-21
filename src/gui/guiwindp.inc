@@ -3988,11 +3988,11 @@ DisplayGUIAbout:          ; Displays the About Box
 SECTION .data
 GUIGUIAboutTextA1 db 'ZSNES V',ZVERSION,'             ',0 ;Need room for date
 %ifdef __MSDOS__
-GUIGUIAboutTextA2 db 'DOS VERSION',0
+GUIGUIAboutTextA2 db 'LEGACY - DOS',0
 %elifdef __WIN32__
-GUIGUIAboutTextA2 db 'WIN VERSION',0
+GUIGUIAboutTextA2 db 'LEGACY - WIN',0
 %elifdef __UNIXSDL__
-GUIGUIAboutTextA2 db 'SDL VERSION',0
+GUIGUIAboutTextA2 db 'LEGACY - SDL',0
 %endif
 
 GUIGUIAboutTextB  db 'CODED BY:  ',0
@@ -4006,8 +4006,8 @@ GUIGUIAboutTextC3 db '    THEODDONE33   SILOH',0
 GUIGUIAboutTextC4 db '    IPHER         GRINVADER',0
 GUIGUIAboutTextC5 db '    JONAS QUINN   DEATHLIKE',0
 
-GUIGUIAboutTextD1 db 'ZSNES comes with ABSOLUTELY',0
-GUIGUIAboutTextD2 db 'NO WARRANTY.  This is free',0
+GUIGUIAboutTextD1 db 'ZSNES Legacy has NO WARRANTY',0
+GUIGUIAboutTextD2 db 'at all.  This is free',0
 GUIGUIAboutTextD3 db 'software, and you are welcome',0
 GUIGUIAboutTextD4 db 'to redistribute it under',0
 GUIGUIAboutTextD5 db 'certain conditions; please',0

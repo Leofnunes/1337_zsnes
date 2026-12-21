@@ -1,4 +1,4 @@
-# 1337 ZSNES (ZSNES 1.51 Enhanced for DOS & Windows)
+# ZSNES Legacy (ZSNES 1.51 Enhanced for DOS & Windows)
 
 An actively maintained fork of **ZSNES 1.51** focused on keeping **both MS-DOS (`zsnes.exe`) and Windows (`zsnesw.exe`)** as first-class targets while preserving the original x86 assembly optimizations.
 

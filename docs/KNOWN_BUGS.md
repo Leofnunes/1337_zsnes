@@ -1,4 +1,4 @@
-# Known Emulation Bugs & Compatibility Issues (ZSNES 1.51 Base)
+# Known Emulation Bugs & Compatibility Issues (ZSNES Legacy — 1.51 Base)
 
 This document consolidates known bugs, freezes, graphical glitches, audio inaccuracies, and missing chip features documented in the ZSNES v1.51 source/docs and reported by active emulation communities.
 
@@ -14,6 +14,17 @@ This document consolidates known bugs, freezes, graphical glitches, audio inaccu
 
 ## Fixed Issues
 
+### Chip Savestate Serialization (`src/zstate.c`, `src/chips/dsp3emu.c`, `src/chips/obc1emu.c`)
+- **Status:** Built & IAT-verified (awaiting in-game test confirmation)
+- **Fix:** Added a backwards-compatible `"ZLX1"` extension trailer (plus in-memory rewind support) serializing the previously missing chip states:
+  - **Seta:** `SetaCmdEnable` (in addition to `setaramdata`)
+  - **DSP-2:** buffer, enforcer queue/cursors, key bytes, state, input/temp, and `f0d` dimensions
+  - **DSP-3:** all mutable globals + portable `SetDSP3` handler table ID (cross-platform/rebuild safe)
+  - **OBC-1:** `OBC1_RAM` (`8 KB`) + registers (`Address`, `BasePtr`, `Shift`, `obc1_address`, `obc1_byte`)
+  - **S-DD1:** bank registers (`SDD1BankA..D`) + `Sdd1Mode`/`Bank`/`Addr`/`NewAddr`
+  - **S-RTC:** `RTCData` (`16 B`), `RTCPtr`, `RTCPtr2`, `RTCRest`
+- **Compatibility:** Existing ZSNES v1.51 `.zst`/`.zs1` files (compressed/uncompressed, with/without thumbnails) remain 100% loadable.
+
 ### Super Mario RPG: Legend of the Seven Stars (SA-1)
 - **Status:** **FIXED & VERIFIED (initial tests)** — softlocks, shaking dialog/black bar, and framerate issue confirmed fixed by user (full playthrough + other SA-1 games smoke test still recommended)
 - **Category:** SA-1 coprocessor (`src/chips/sa1proc.asm`, `src/cpu/execute.asm`)
@@ -27,7 +38,7 @@ This document consolidates known bugs, freezes, graphical glitches, audio inaccu
   4. In ZSNES, `SA1Swap` executed only **1 SA-1 instruction** while granting `31` cycles (~8–10 instructions) to the SNES CPU — inverting the real clock ratio by ~30×, so the SNES wrote `IRAM[$00] = 1` and the lagging SA-1 immediately wiped it out with `C0:8169: STZ $00`, deadlocking both CPUs.
 - **Fix (minimal CPU cost when idle, no game hacks):**
   - Updated `SA1Swap` in `src/chips/sa1proc.asm` to execute up to a **24-instruction burst** (~3:1 vs SNES) per swap, exiting immediately on the idle wait loop (`A5 00 F0 FC`), `SA1Control & 60h`, or pending `SA1DoIRQ`.
-- **Verification:** Confirmed fixed in-game by user (softlocks in Toad tutorial, Item menu, and Equip menu resolved; text-box shaking, bottom black bar, and framerate resolved). Both `zsnesw.exe` and `zsnes.exe` compiled cleanly; Win98SE 7-DLL IAT preserved.
+- **Verification:** Confirmed fixed in-game by user (softlocks in Toad tutorial, Item menu, and Equip menu resolved; text-box shaking, bottom black bar, and framerate resolved; *Booster Hill* also tested clean). *Kirby Super Star* (*The Great Cave Offensive*) also tested clean with no freezes, glitches, or lag. Both `zsnesw.exe` and `zsnes.exe` compiled cleanly; Win98SE 7-DLL IAT preserved.
 
 ### Speedy Gonzales: Los Gatos Bandidos (also affects *Sonic the Hedgehog 4* hack)
 - **Status:** **FIXED & VERIFIED** (live-tested on *Sonic 4* `.zst`/`.zs1` and *Speedy Gonzales*)
@@ -95,16 +106,7 @@ From `docs/readme.txt/readme.txt`, `docs/readme.txt/games.txt`, and `docs/todo.t
 
 ## Savestate Serialization Gaps (`src/zstate.c`)
 
-Verified in `copy_state_data()` (`src/zstate.c:145-305`):
-
-- **Seta (`SETAEnable`):** saves only `setaramdata` (`256*16`). Explicitly missing `SetaCmdEnable` (`//Todo: copy the SetaCmdEnable?`).
-- **Not serialized in main `copy_state_data()` block:**
-  - `DSP-2` (`DSP2Enable`)
-  - `DSP-3` (`DSP3Enable`)
-  - `OBC-1` (`OBC1Enable`)
-  - `S-DD1` (`SDD1Enable`)
-  - `S-RTC` (`SRTCEnable`)
-- Loading states mid-operation for these chips can desynchronize internal chip state from CPU/WRAM state.
+*Resolved via backwards-compatible `"ZLX1"` trailer + rewind serialization — see Fixed Issues above.*
 
 ---
 

@@ -140,3 +140,21 @@ void InitOBC1()
 	OBC1_Address = OBC1_RAM[0x1ff6] & 0x7f;
 	OBC1_Shift = (OBC1_RAM[0x1ff6] & 3) << 1;
 }
+
+void obc1_copy_state(unsigned char **buf, void (*copy_func)(unsigned char **, void *, unsigned int))
+{
+	if (OBC1_RAM)
+	{
+		copy_func(buf, OBC1_RAM, 0x2000);
+	}
+	else
+	{
+		static uint8 zero_pad[0x2000];
+		copy_func(buf, zero_pad, 0x2000);
+	}
+	copy_func(buf, &OBC1_Address, sizeof(OBC1_Address));
+	copy_func(buf, &OBC1_BasePtr, sizeof(OBC1_BasePtr));
+	copy_func(buf, &OBC1_Shift, sizeof(OBC1_Shift));
+	copy_func(buf, &obc1_address, sizeof(obc1_address));
+	copy_func(buf, &obc1_byte, sizeof(obc1_byte));
+}

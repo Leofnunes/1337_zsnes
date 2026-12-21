@@ -1172,3 +1172,84 @@ void InitDSP3()
   DSP3_Reset();
 }
 
+static void (*const dsp3_handlers[])(void) = {
+  DSP3_Reset, DSP3_Command, DSP3_DumpDataROM,
+  DSP3_OP07_A, DSP3_OP07_B, DSP3_Convert_A,
+  DSP3_Decode_Data, DSP3_Decode_Tree, DSP3_Decode_Symbols, DSP3_Decode_A,
+  DSP3_OP1E_A1, DSP3_OP1E_A2, DSP3_OP1E_A3, DSP3_OP1E_B,
+  DSP3_OP1E_C, DSP3_OP1E_C1, DSP3_OP1E_C2,
+  DSP3_OP1C_A, DSP3_OP1C_B, DSP3_OP1C_C,
+  DSP3_Coordinate, DSP3_OP03, DSP3_OP06, DSP3_OP07,
+  DSP3_OP0C, DSP3_TestMemory, DSP3_OP10, DSP3_Convert,
+  DSP3_OP1C, DSP3_OP1E, DSP3_MemoryDump, DSP3_Decode, DSP3_OP3E
+};
+
+void dsp3_copy_state(unsigned char **buf, void (*copy_func)(unsigned char **, void *, unsigned int), int is_load)
+{
+  unsigned int hcount = (unsigned int)(sizeof(dsp3_handlers) / sizeof(dsp3_handlers[0]));
+  unsigned int hid = 0;
+  unsigned int i;
+  if (!is_load)
+  {
+    for (i = 0; i < hcount; i++)
+    {
+      if (SetDSP3 == dsp3_handlers[i]) { hid = i; break; }
+    }
+  }
+  copy_func(buf, &hid, sizeof(hid));
+  if (is_load)
+  {
+    SetDSP3 = (hid < hcount) ? dsp3_handlers[hid] : DSP3_Reset;
+  }
+  copy_func(buf, &DSP3_DR, sizeof(DSP3_DR));
+  copy_func(buf, &DSP3_SR, sizeof(DSP3_SR));
+  copy_func(buf, &DSP3_MemoryIndex, sizeof(DSP3_MemoryIndex));
+  copy_func(buf, &DSP3_WinLo, sizeof(DSP3_WinLo));
+  copy_func(buf, &DSP3_WinHi, sizeof(DSP3_WinHi));
+  copy_func(buf, &DSP3_AddLo, sizeof(DSP3_AddLo));
+  copy_func(buf, &DSP3_AddHi, sizeof(DSP3_AddHi));
+  copy_func(buf, &DSP3_Codewords, sizeof(DSP3_Codewords));
+  copy_func(buf, &DSP3_Outwords, sizeof(DSP3_Outwords));
+  copy_func(buf, &DSP3_Symbol, sizeof(DSP3_Symbol));
+  copy_func(buf, &DSP3_BitCount, sizeof(DSP3_BitCount));
+  copy_func(buf, &DSP3_Index, sizeof(DSP3_Index));
+  copy_func(buf, DSP3_Codes, sizeof(DSP3_Codes));
+  copy_func(buf, &DSP3_BitsLeft, sizeof(DSP3_BitsLeft));
+  copy_func(buf, &DSP3_ReqBits, sizeof(DSP3_ReqBits));
+  copy_func(buf, &DSP3_ReqData, sizeof(DSP3_ReqData));
+  copy_func(buf, &DSP3_BitCommand, sizeof(DSP3_BitCommand));
+  copy_func(buf, &DSP3_BaseLength, sizeof(DSP3_BaseLength));
+  copy_func(buf, &DSP3_BaseCodes, sizeof(DSP3_BaseCodes));
+  copy_func(buf, &DSP3_BaseCode, sizeof(DSP3_BaseCode));
+  copy_func(buf, DSP3_CodeLengths, sizeof(DSP3_CodeLengths));
+  copy_func(buf, DSP3_CodeOffsets, sizeof(DSP3_CodeOffsets));
+  copy_func(buf, &DSP3_LZCode, sizeof(DSP3_LZCode));
+  copy_func(buf, &DSP3_LZLength, sizeof(DSP3_LZLength));
+  copy_func(buf, &DSP3_X, sizeof(DSP3_X));
+  copy_func(buf, &DSP3_Y, sizeof(DSP3_Y));
+  copy_func(buf, DSP3_Bitmap, sizeof(DSP3_Bitmap));
+  copy_func(buf, DSP3_Bitplane, sizeof(DSP3_Bitplane));
+  copy_func(buf, &DSP3_BMIndex, sizeof(DSP3_BMIndex));
+  copy_func(buf, &DSP3_BPIndex, sizeof(DSP3_BPIndex));
+  copy_func(buf, &DSP3_Count, sizeof(DSP3_Count));
+  copy_func(buf, &op3e_x, sizeof(op3e_x));
+  copy_func(buf, &op3e_y, sizeof(op3e_y));
+  copy_func(buf, op1e_terrain, sizeof(op1e_terrain));
+  copy_func(buf, op1e_cost, sizeof(op1e_cost));
+  copy_func(buf, op1e_weight, sizeof(op1e_weight));
+  copy_func(buf, &op1e_cell, sizeof(op1e_cell));
+  copy_func(buf, &op1e_turn, sizeof(op1e_turn));
+  copy_func(buf, &op1e_search, sizeof(op1e_search));
+  copy_func(buf, &op1e_x, sizeof(op1e_x));
+  copy_func(buf, &op1e_y, sizeof(op1e_y));
+  copy_func(buf, &op1e_min_radius, sizeof(op1e_min_radius));
+  copy_func(buf, &op1e_max_radius, sizeof(op1e_max_radius));
+  copy_func(buf, &op1e_max_search_radius, sizeof(op1e_max_search_radius));
+  copy_func(buf, &op1e_max_path_radius, sizeof(op1e_max_path_radius));
+  copy_func(buf, &op1e_lcv_radius, sizeof(op1e_lcv_radius));
+  copy_func(buf, &op1e_lcv_steps, sizeof(op1e_lcv_steps));
+  copy_func(buf, &op1e_lcv_turns, sizeof(op1e_lcv_turns));
+  copy_func(buf, &dsp3_byte, sizeof(dsp3_byte));
+  copy_func(buf, &dsp3_address, sizeof(dsp3_address));
+}
+
