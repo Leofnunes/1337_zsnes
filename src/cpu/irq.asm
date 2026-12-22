@@ -23,7 +23,7 @@
 
 EXTSYM flagnz,flago,flagc,SfxSCMR,curnmi,execloop,initaddrl,nmiv,snesmap2
 EXTSYM snesmmap,stackand,stackor,xe,xirqb,xpb,xpc,xs,irqon,irqv,irqv8
-EXTSYM execloopdeb,nmiv8,membank0w8
+EXTSYM execloopdeb,nmiv8,membank0w8,intrset
 
 ;        NMI     Hardware        00FFFA,B    00FFEA,B     3  -> 000108
 ;        RES     Hardware        00FFFC.D    00FFFC,D     1
@@ -227,6 +227,68 @@ NEWSYM switchtovirq
     mov [initaddrl],esi
     add esi,eax
     jmp execloop
+
+NEWSYM switchtonmiret
+    test byte[xe],1
+    jnz .emulskip
+    mov byte[curnmi],1
+    cmp byte[intrset],1
+    jne .nointrset
+    mov byte[intrset],2
+.nointrset
+    mov ebx,esi
+    sub ebx,[initaddrl]
+    mov [xpc],bx
+
+    xor ebx,ebx
+    mov cx,[xs]
+    mov al,[xpb]
+    call membank0w8
+    dec cx
+    and cx,word[stackand]
+    or cx,word[stackor]
+
+    mov al,[xpc+1]
+    call membank0w8
+    dec cx
+    and cx,word[stackand]
+    or cx,word[stackor]
+
+    mov al,[xpc]
+    call membank0w8
+    dec cx
+    and cx,word[stackand]
+    or cx,word[stackor]
+
+    makedl
+    mov al,dl
+    call membank0w8
+    dec cx
+    and cx,word[stackand]
+    or cx,word[stackor]
+
+    mov [xs],cx
+
+    xor bh,bh
+    mov bl,[xirqb]
+    mov [xpb],bl
+    xor eax,eax
+    mov ax,[nmiv]
+    mov [xpc],ax
+    and dl,11110011b
+    or dl,00000100b
+    test ax,8000h
+    jz .loweraddr
+    mov esi,[snesmmap+ebx*4]
+    mov [initaddrl],esi
+    add esi,eax
+    ret
+.loweraddr
+    mov esi,[snesmap2+ebx*4]
+    mov [initaddrl],esi
+    add esi,eax
+.emulskip
+    ret
 
 NEWSYM switchtovirqret
     mov byte[irqon],80h

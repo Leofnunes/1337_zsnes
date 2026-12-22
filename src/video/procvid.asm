@@ -40,6 +40,7 @@ EXTSYM CSStatus2,CSStatus3,CSStatus4,SpecialLine,Clear2xSaIBuffer,vidbufferofsb,
 EXTSYM MovieProcessing,MovieFrameStr,GetMovieFrameStr,mouse1lh,mouse2lh
 EXTSYM MovieDisplayFrame,SloMo,MouseCount,device2,LoadPicture
 EXTSYM zst_determine_newest,newestfiledate,zst_exists,ClockBox,SSAutoFire
+EXTSYM MidBrightOn,MidBrightCnt,MidBrightX,MidBrightV
 
 %ifndef __MSDOS__
 EXTSYM MouseMoveX,MouseMoveY,MouseButtons,MultiMouseProcess,mouse
@@ -76,6 +77,7 @@ NEWSYM showvideo
     je .noinc
     mov byte[ccud],0
 .noinc
+    call ApplyMidLineBrightness
     call copyvid
     mov eax,[KeyStateSelct]
     test byte[pressed+eax],1
@@ -88,6 +90,148 @@ NEWSYM showvideo
     pop edx
     pop edi
     pop esi
+    ret
+
+NEWSYM ApplyMidLineBrightness
+    cmp byte[MidBrightOn],0
+    je near .done
+    pushad
+    xor ebp,ebp
+.yloop:
+    movzx eax,word[resolutn]
+    cmp ebp,eax
+    jae near .finish
+    movzx ecx,byte[MidBrightCnt+ebp]
+    test ecx,ecx
+    jz near .next_y
+    cmp byte[cbitmode],1
+    jne near .clear_y
+    xor esi,esi
+.evloop:
+    mov eax,ebp
+    shl eax,2
+    add eax,esi
+    movzx ebx,byte[MidBrightX+eax]
+    movzx edi,byte[MidBrightV+eax]
+    cmp edi,15
+    jae .next_ev
+    mov edx,256
+    mov eax,esi
+    inc eax
+    cmp eax,ecx
+    jae .got_xend
+    push ebx
+    mov ebx,ebp
+    shl ebx,2
+    add ebx,eax
+    movzx edx,byte[MidBrightX+ebx]
+    pop ebx
+.got_xend:
+    cmp edx,256
+    jbe .xend_ok
+    mov edx,256
+.xend_ok:
+    sub edx,ebx
+    jle .next_ev
+    push ecx
+    push esi
+    mov eax,ebp
+    inc eax
+    imul eax,eax,576
+    add eax,[vidbuffer]
+    lea esi,[eax+ebx*2+32]
+    cmp edi,0
+    je .fill_zero
+    cmp edi,7
+    je .fill_half
+    ; Generic brightness scale: channel = (channel * (b + 1)) >> 4
+    inc edi
+    cmp word[HalfTrans],0F7DEh
+    jne .fill_555
+.loop_565:
+    movzx eax,word[esi]
+    mov ebx,eax
+    shr ebx,11
+    imul ebx,edi
+    shr ebx,4
+    shl ebx,11
+    push ebx
+    mov ebx,eax
+    shr ebx,5
+    and ebx,3Fh
+    imul ebx,edi
+    shr ebx,4
+    shl ebx,5
+    or [esp],ebx
+    and eax,1Fh
+    imul eax,edi
+    shr eax,4
+    pop ebx
+    or eax,ebx
+    mov [esi],ax
+    add esi,2
+    dec edx
+    jnz .loop_565
+    jmp .ev_done
+.fill_555:
+.loop_555:
+    movzx eax,word[esi]
+    mov ebx,eax
+    shr ebx,10
+    and ebx,1Fh
+    imul ebx,edi
+    shr ebx,4
+    shl ebx,10
+    push ebx
+    mov ebx,eax
+    shr ebx,5
+    and ebx,1Fh
+    imul ebx,edi
+    shr ebx,4
+    shl ebx,5
+    or [esp],ebx
+    and eax,1Fh
+    imul eax,edi
+    shr eax,4
+    pop ebx
+    or eax,ebx
+    mov [esi],ax
+    add esi,2
+    dec edx
+    jnz .loop_555
+    jmp .ev_done
+.fill_half:
+    mov bx,word[HalfTrans]
+.loop_half:
+    mov ax,[esi]
+    and ax,bx
+    shr ax,1
+    mov [esi],ax
+    add esi,2
+    dec edx
+    jnz .loop_half
+    jmp .ev_done
+.fill_zero:
+    mov word[esi],0
+    add esi,2
+    dec edx
+    jnz .fill_zero
+.ev_done:
+    pop esi
+    pop ecx
+.next_ev:
+    inc esi
+    cmp esi,ecx
+    jb near .evloop
+.clear_y:
+    mov byte[MidBrightCnt+ebp],0
+.next_y:
+    inc ebp
+    jmp .yloop
+.finish:
+    mov byte[MidBrightOn],0
+    popad
+.done:
     ret
 
 NEWSYM SwapMouseButtons

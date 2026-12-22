@@ -35,6 +35,7 @@ EXTSYM multchange,romispal,scrndis,sprlefttot,sprleftpr,processsprites
 EXTSYM cachesprites,opcjmptab,CheatOn,Output_Text,Check_Key,Get_Key,
 EXTSYM INTEnab,JoyCRead,NMIEnab,NumCheats,CurrentExecSA1,ReadInputDevice
 EXTSYM StartDrawNewGfx,VIRQLoc,cachevideo,cfield,cheatdata,curblank,curnmi
+EXTSYM HIRQLoc,MidBrightHIRQOn,MidBrightHIRQDh,MidBrightHIRQBase,MidBrightHIRQLy
 EXTSYM curypos,cycpl,doirqnext,drawline,exechdma,hdmadelay,intrset,newengen
 EXTSYM oamaddr,oamaddrs,resolutn,showvideo,starthdma,switchtonmi
 EXTSYM switchtovirq,totlines,updatetimer,SA1Swap,SA1DoIRQ,JoyAOrig,JoyANow
@@ -1534,6 +1535,7 @@ NEWSYM cpuover
     xor byte[cfield],1
 .nocfield
     mov word[curypos],0
+    mov byte[MidBrightHIRQOn],0
     xor byte[ppustatus],80h
     cmp dword[numspcvblleft],0
     je near .novblch
@@ -1616,6 +1618,18 @@ NEWSYM cpuover
     mov byte[intrset],2
 .nointrset2
 ;    sub dh,8
+    mov byte[MidBrightHIRQOn],0
+    test byte[INTEnab],10h
+    jz .nomidhirq
+    cmp word[HIRQLoc],340
+    jae .nomidhirq
+    mov ax,[HIRQLoc]
+    mov [MidBrightHIRQBase],ax
+    mov ax,[curypos]
+    mov [MidBrightHIRQLy],ax
+    mov [MidBrightHIRQDh],dh
+    mov byte[MidBrightHIRQOn],1
+.nomidhirq
     jmp switchtovirq
 
 .hirq
@@ -1633,6 +1647,16 @@ NEWSYM cpuover
 .nointrset2h
     test dl,04h
     jnz .irqd
+    mov byte[MidBrightHIRQOn],0
+    cmp word[HIRQLoc],340
+    jae .nomidhirqh
+    mov ax,[HIRQLoc]
+    mov [MidBrightHIRQBase],ax
+    mov ax,[curypos]
+    mov [MidBrightHIRQLy],ax
+    mov [MidBrightHIRQDh],dh
+    mov byte[MidBrightHIRQOn],1
+.nomidhirqh
     jmp switchtovirq
 .irqd
     mov byte[doirqnext],1
@@ -2223,6 +2247,7 @@ NEWSYM execsingle
 .overy
     mov dh,80
     mov word[curypos],0
+    mov byte[MidBrightHIRQOn],0
     xor byte[ppustatus],80h
     mov byte[NMIEnab],01h
     add dword[opcd],170*262

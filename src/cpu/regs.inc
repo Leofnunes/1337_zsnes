@@ -1036,10 +1036,7 @@ reg420Fr:
 ; NMI Check Register
 reg4210r:
     mov al,[NMIEnab]
-    cmp byte[curnmi],0
-    jne .nmi
     mov byte[NMIEnab],01h
-.nmi
     mov byte[curnmi],0
     ret
 

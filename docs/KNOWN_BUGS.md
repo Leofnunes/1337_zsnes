@@ -14,6 +14,22 @@ This document consolidates known bugs, freezes, graphical glitches, audio inaccu
 
 ## Fixed Issues
 
+### A.S.P. - Air Strike Patrol (USA) — Softlocks & Aircraft Shadow
+- **Status:** **SOFTLOCKS & SHADOW FIXED & VERIFIED** (low-priority post-map hardlock `ZS4`/`ZS5` remains open)
+- **Category:** CPU / NMI Timing (`src/cpu/irq.asm`, `src/cpu/regs.inc`, `src/cpu/regsw.inc`) + PPU mid-scanline `INIDISP` (`src/cpu/execute.asm`, `src/cpu/regsw.inc`, `src/video/procvid.asm`)
+- **Symptoms:**
+  1. Softlocks during gameplay (`ZS1`), after pressing Start (`ZS2`), and entering stage (`ZS3`).
+  2. Missing aircraft shadow below the jet (used as bomb-drop reticle).
+- **Verified Root Causes:**
+  1. **Softlocks (`ZS1–ZS3`):** DMA/NMI queue-full spin loops (`80:D430–D447` / `80:D6BC–D6D0`) toggle `$4200.7` `0 -> 1` for only ~3 instructions. ZSNES only checked `INTEnab & 80h` at scanline 224 start, missing the NMI. Also, `reg4210r` skipped clearing `NMIEnab` back to `01h` while `curnmi == 1`, which would re-fire duplicate NMIs in the same VBlank after rising-edge detection.
+  2. **Aircraft shadow:** `81:8F45..8F70` schedules an H+V IRQ (`VTIME = jet_y + 61`, `HTIME = (jet_x + 219) mod 339`) and `82:81C3..81D7` runs for 5 scanlines toggling `$2100` (`INIDISP`) from `$07` (brightness 7/15) back to `$0F` (15/15) ~9 dots later. ZSNES only applied one scalar `vidbright` value per scanline.
+- **Fixes (generic, ~0% overhead when unused, no game hacks):**
+  - Added `switchtonmiret` in `src/cpu/irq.asm` and rising-edge `$4200.7` NMI trigger (when `NMIEnab & 80h`) in `reg4200w` (`src/cpu/regsw.inc`).
+  - Updated `reg4210r` (`src/cpu/regs.inc`) to always clear `NMIEnab = 01h` on read (matching hardware `RDNMI`).
+  - Added generic mid-scanline `INIDISP` (`$2100`) brightness tracking (`MidBright*`, up to 4 events/scanline) with H-IRQ dot calculation (`execute.asm` + `regsw.inc`) and `ApplyMidLineBrightness` before `copyvid` in `src/video/procvid.asm` (fast `(px & [HalfTrans]) >> 1` path for `7/15` on RGB565/RGB555, generic `(b+1)/16` scale otherwise).
+- **Remaining (Low Priority):** `ZS4`/`ZS5` post-map hardlock — CPU reaches `0F:8420` (`CMP $2140` waiting for SPC700 IPL `$BBAA`) after executing `80:8100` while `SPCRAM` still runs the in-game sound driver (`$F1 = 0x33`). The only `JMP $8000` in the ROM is the `80:CC22` IRQ watchdog check on `$0278 == 0` (zeroed by `82:95A2`). Deferred behind higher-priority games.
+- **Verification:** Confirmed fixed in-game by user (aircraft shadow renders and gameplay softlocks resolved). Both `zsnesw.exe` and `zsnes.exe` compiled cleanly; Win98SE 7-DLL IAT preserved.
+
 ### Pseudo Hi-Res Translucency (`$2133` bit 3) — *Kirby's Dream Land 3*
 - **Status:** **FIXED & VERIFIED** (live-tested with `.zst` and `.zs1` screenshots by user)
 - **Category:** PPU / New Graphics Engine (`src/cpu/regsw.inc`, `src/video/newgfx16.asm`)
@@ -74,7 +90,7 @@ This document consolidates known bugs, freezes, graphical glitches, audio inaccu
 | **Kirby Super Star** (*Fun Pak* / *Super Deluxe*) | SA-1 | Position/teleport glitches, falling through soft platforms, layer/logic glitches (e.g., Marx boss fight) | Community reports (Reddit / RetroGameTalk) |
 | **Star Ocean** | S-DD1 / Timing | Incorrect battle speed, random freezes/crashes | `docs/readme.txt/games.txt`, Emulation General Wiki |
 | **Der Langrisser** | Timing / CPU | Freezes after ~2–3 hours of play | Emulation General Wiki |
-| **A.S.P. Air Strike Patrol** | PPU (mid-scanline) | Missing aircraft shadow used as bomb-drop reticle due to skipped mid-scanline raster effects | byuu ("Why Accuracy Matters" / Ars Technica) |
+| **A.S.P. Air Strike Patrol** | PPU / IRQ / Timing | Aircraft shadow & `ZS1–ZS3` softlocks **FIXED**; post-map hardlock (`ZS4`/`ZS5`, `0F:8420` after `80:8100` soft reset) deferred (low priority) | User tests / byuu |
 | **Killer Instinct** | PPU / Graphics | Black background glitch | `docs/todo.txt` |
 | **Final Fantasy III / VI** | PPU / Sprites | "Range Time Over" and sprite glitches | `docs/todo.txt` |
 | **Tactics Ogre** | PPU / Graphics | Menu glitches | `docs/todo.txt` |

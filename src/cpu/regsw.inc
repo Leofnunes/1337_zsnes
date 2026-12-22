@@ -23,7 +23,7 @@ EXTSYM initsfxregsw,reg420Bw,reg420Cw,regptw,initSA1regsw,SDD1Reset
 EXTSYM SPC7110Reset,RTCReset2,NextLineCache,vidmemch2,vidmemch4
 EXTSYM vidmemch8,vrama,nmirept,SPCRAM,HIRQCycNext,HIRQNextExe,tableadc
 EXTSYM cycpb268,cycpb358,cycpbl,cycpblt,opexec268,opexec268cph,opexec358
-EXTSYM opexec358cph
+EXTSYM opexec358cph,switchtonmiret
 
 %ifndef NO_DEBUGGER
 EXTSYM sndwrit,debstop
@@ -314,14 +314,104 @@ NEWSYM initregw
 
 ; Screen display register
 reg2100w:
+    push ebx
+    mov bl,[vidbright]
+    mov bh,[forceblnk]
     mov [vidbright],al
     and byte[vidbright],0Fh
     mov [forceblnk],al
     and byte[forceblnk],80h
+    test al,80h
+    jnz .mb_done
+    test bh,bh
+    jnz .mb_done
+    push eax
+    mov ah,[vidbright]
+    cmp ah,bl
+    je .mb_done_a
+    cmp word[curypos],1
+    jb .mb_done_a
+    mov bx,[resolutn]
+    cmp word[curypos],bx
+    jae .mb_done_a
+    push ecx
+    push edx
+    push edi
+    movzx ebx,byte[cycpl]
+    test ebx,ebx
+    jz .mb_done_cd
+    movzx edi,word[curypos]
+    cmp byte[MidBrightHIRQOn],0
+    je .mb_no_hirq
+    cmp di,[MidBrightHIRQLy]
+    jne .mb_no_hirq
+    movzx ecx,byte[MidBrightHIRQDh]
+    movzx eax,dh
+    sub ecx,eax
+    jl .mb_no_hirq
+    cmp ecx,180
+    ja .mb_no_hirq
+    mov eax,ecx
+    mov ecx,340
+    mul ecx
+    xor edx,edx
+    div ebx
+    movzx ecx,word[MidBrightHIRQBase]
+    add eax,ecx
+    cmp eax,340
+    jb .mb_got_dot
+    sub eax,340
+    inc edi
+    jmp .mb_got_dot
+.mb_no_hirq:
+    movzx ecx,byte[cycpl]
+    movzx eax,dh
+    sub ecx,eax
+    jle .mb_done_cd
+    mov eax,ecx
+    mov ecx,340
+    mul ecx
+    xor edx,edx
+    div ebx
+.mb_got_dot:
+    cmp edi,1
+    jb .mb_done_cd
+    movzx ecx,word[resolutn]
+    cmp edi,ecx
+    jae .mb_done_cd
+    cmp eax,256
+    jae .mb_done_cd
+    movzx ecx,byte[MidBrightCnt+edi]
+    cmp ecx,4
+    jae .mb_done_cd
+    mov ebx,edi
+    shl ebx,2
+    add ebx,ecx
+    mov [MidBrightX+ebx],al
+    mov al,[vidbright]
+    mov [MidBrightV+ebx],al
+    inc byte[MidBrightCnt+edi]
+    mov byte[MidBrightOn],1
+.mb_done_cd:
+    pop edi
+    pop edx
+    pop ecx
+.mb_done_a:
+    pop eax
+.mb_done:
+    pop ebx
     ret
 
 SECTION .bss
-NEWSYM prevoamptr, resb 1
+NEWSYM prevoamptr,        resb 1
+NEWSYM MidBrightOn,       resb 1
+NEWSYM MidBrightHIRQOn,   resb 1
+NEWSYM MidBrightHIRQDh,   resb 1
+NEWSYM MidBrightHIRQBase, resw 1
+NEWSYM MidBrightHIRQLy,   resw 1
+NEWSYM MidBrightCnt,      resb 256
+NEWSYM MidBrightX,        resb 256*4
+NEWSYM MidBrightV,        resb 256*4
 SECTION .text
 
 ; OAM size register
@@ -1376,7 +1466,22 @@ reg4016w:
 
 ; Counter enable
 reg4200w:
+    push ebx
+    mov bl,[INTEnab]
     mov [INTEnab],al
+    test bl,80h
+    jnz .no_nmi_edge
+    test al,80h
+    jz .no_nmi_edge
+    test byte[NMIEnab],80h
+    jz .no_nmi_edge
+    push eax
+    push ecx
+    call switchtonmiret
+    pop ecx
+    pop eax
+.no_nmi_edge
+    pop ebx
     ret
 
 ; Programmable I/O port (out-port)
