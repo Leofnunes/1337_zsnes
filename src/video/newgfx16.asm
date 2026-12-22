@@ -638,10 +638,16 @@ NEWSYM newengine16b
 .nosbgms1
 
     ; if palette[0] = 0 and transparency is just add to back area,
-    ;   set ngmsdraw to 1
+    ;   set ngmsdraw to 1 (only safe when main/sub and color-math windows are off)
     mov byte[clinemainsub],0
     cmp word[cgram],0
     jne .ngmsdraw0
+    cmp byte[winenabm],0
+    jne .ngmsdraw0
+    cmp byte[winenabs],0
+    jne .ngmsdraw0
+    test byte[scaddset],30h
+    jnz .ngmsdraw0
     mov bl,[scrnon]
     and bl,1Fh
     or bl,0E0h

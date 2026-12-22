@@ -14,6 +14,14 @@ This document consolidates known bugs, freezes, graphical glitches, audio inaccu
 
 ## Fixed Issues
 
+### Killer Instinct (USA) — Combo's Stage Black Background
+- **Status:** **FIXED & VERIFIED** (confirmed in-game with screenshot by user)
+- **Category:** PPU / New Graphics Engine (`src/video/newgfx16.asm`)
+- **Symptom:** Combo's gym stage rendered completely pure black behind Spinal/Jago and Combo across scanlines `y = 40..167` (only HUD and mat/floor visible).
+- **Verified Root Cause:** On `y = 40..167`, HDMA `CH6` sets `TMW = 0x07` (hiding `BG1/BG2/BG3` on main screen, leaving only `OBJ` + black backdrop `CGRAM[0] = 0x0000`), `TSW = 0x10` (hiding only `OBJ` on subscreen, keeping `BG1/BG2/BG3` visible), `CGWSEL = 0x02`, and `CGADSUB = 0x20` (add subscreen to main backdrop). In `src/video/newgfx16.asm`, the `ngmsdraw` shortcut (`cgram[0] == 0 && (scaddtype & (TM | E0h)) == 20h`) set `FillSubScr[eax] = 0` and `clinemainsub = 1` unconditionally, disabling subscreen rendering/blending even when main/sub windows differed.
+- **Fix (generic, ~0% overhead, no game hacks):** Guarded the `ngmsdraw`/`FillSubScr=0` shortcut in `src/video/newgfx16.asm` to require `winenabm == 0`, `winenabs == 0`, and `(scaddset & 30h) == 0`.
+- **Verification:** Confirmed fixed in-game by user (full gym stage renders cleanly behind fighters). Both `zsnesw.exe` and `zsnes.exe` compiled cleanly; Win98SE 7-DLL IAT preserved.
+
 ### A.S.P. - Air Strike Patrol (USA) — Softlocks & Aircraft Shadow
 - **Status:** **SOFTLOCKS & SHADOW FIXED & VERIFIED** (low-priority post-map hardlock `ZS4`/`ZS5` remains open)
 - **Category:** CPU / NMI Timing (`src/cpu/irq.asm`, `src/cpu/regs.inc`, `src/cpu/regsw.inc`) + PPU mid-scanline `INIDISP` (`src/cpu/execute.asm`, `src/cpu/regsw.inc`, `src/video/procvid.asm`)
@@ -91,7 +99,7 @@ This document consolidates known bugs, freezes, graphical glitches, audio inaccu
 | **Star Ocean** | S-DD1 / Timing | Incorrect battle speed, random freezes/crashes | `docs/readme.txt/games.txt`, Emulation General Wiki |
 | **Der Langrisser** | Timing / CPU | Freezes after ~2–3 hours of play | Emulation General Wiki |
 | **A.S.P. Air Strike Patrol** | PPU / IRQ / Timing | Aircraft shadow & `ZS1–ZS3` softlocks **FIXED**; post-map hardlock (`ZS4`/`ZS5`, `0F:8420` after `80:8100` soft reset) deferred (low priority) | User tests / byuu |
-| **Killer Instinct** | PPU / Graphics | Black background glitch | `docs/todo.txt` |
+| **Killer Instinct** | PPU / Graphics | Combo's stage black background (`ngmsdraw` / `TMW`/`TSW` shortcut) — **FIXED** | User test / `docs/todo.txt` |
 | **Final Fantasy III / VI** | PPU / Sprites | "Range Time Over" and sprite glitches | `docs/todo.txt` |
 | **Tactics Ogre** | PPU / Graphics | Menu glitches | `docs/todo.txt` |
 | **Super Aleste** (*Space Megaforce*) | PPU / Graphics | Incorrect offset-per-tile (OPT) in Stage 5 | `docs/todo.txt` |
