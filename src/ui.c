@@ -342,7 +342,7 @@ static void allocmem()
 }
 
 const unsigned int versionNumber = 0x00000097; // 1.51
-char *ZVERSION = "1.51";
+char *ZVERSION = "1.6.0";
 unsigned char txtfailedalignd[] = "Data Alignment Failure : ";
 unsigned char txtfailedalignc[] = "Code Alignment Failure : ";
 
@@ -354,7 +354,7 @@ void zstart()
   asm_call(StartUp);
 
   // Print welcome message.
-  printf("ZSNES v%s, (c) 1997-2007, ZSNES Team\n", ZVERSION);
+  printf("ZSNES Legacy v%s (based on ZSNES 1.51, (c) 1997-2007, ZSNES Team)\n", ZVERSION);
   puts("Be sure to check http://www.zsnes.com/ for the latest version.\n");
   puts("ZSNES is written by the ZSNES Team (See AUTHORS.TXT)");
   puts("ZSNES comes with ABSOLUTELY NO WARRANTY.  This is free software,");

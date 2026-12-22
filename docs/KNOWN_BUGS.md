@@ -103,7 +103,7 @@ This document consolidates known bugs, freezes, graphical glitches, audio inaccu
 | **Final Fantasy III / VI** | PPU / Sprites | "Range Time Over" and sprite glitches | `docs/todo.txt` |
 | **Tactics Ogre** | PPU / Graphics | Menu glitches | `docs/todo.txt` |
 | **Super Aleste** (*Space Megaforce*) | PPU / Graphics | Incorrect offset-per-tile (OPT) in Stage 5 | `docs/todo.txt` |
-| **Top Gear 3000** | DSP-4 | Graphics glitches | `docs/todo.txt` |
+| **Top Gear 3000** | DSP-4 | Graphics glitches *(tested clean through Track 3 in v1.6.0; 2P split-screen/branching check pending)* | `docs/todo.txt` / User test |
 | **Guikuden 1** | Unknown / Core | Fails to run | `docs/todo.txt` |
 | **Cu-On-Pa** | Unknown / Core | Fails to run | `docs/todo.txt` |
 | **Mega Man X2 / X3** | C4 (HLE) | Vector/wireframe glitches, clipping, rare freezes when loading savestates mid-routine | Community reports |

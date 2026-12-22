@@ -3985,7 +3985,7 @@ DisplayGUIAbout:          ; Displays the About Box
   ret
 
 SECTION .data
-GUIGUIAboutTextA1 db 'ZSNES V',ZVERSION,'             ',0 ;Need room for date
+GUIGUIAboutTextA1 db 'ZSNES V',ZVERSION,'            ',0 ;Need room for date
 %ifdef __MSDOS__
 GUIGUIAboutTextA2 db 'LEGACY - DOS',0
 %elifdef __WIN32__
@@ -4005,7 +4005,7 @@ GUIGUIAboutTextC3 db '    THEODDONE33   SILOH',0
 GUIGUIAboutTextC4 db '    IPHER         GRINVADER',0
 GUIGUIAboutTextC5 db '    JONAS QUINN   DEATHLIKE',0
 
-GUIGUIAboutTextD1 db 'ZSNES LEGACY:',0
+GUIGUIAboutTextD1 db 'ZSNES LEGACY 1.6.0:',0
 GUIGUIAboutTextD2 db '    LEANDRO NUNES',0
 GUIGUIAboutTextD3 db 'REVIVAL FOR DOS & WINDOWS',0
 GUIGUIAboutTextD4 db 'MODERN VIDEO, NET & FIXES',0

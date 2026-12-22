@@ -3837,7 +3837,7 @@ void initwinvideo(void)
 
       // Set window attributes
       ShowWindow(hMainWindow, SW_SHOWNORMAL);
-      SetWindowText(hMainWindow,"ZSNES Legacy");
+      SetWindowText(hMainWindow,"ZSNES Legacy v1.6.0");
 
       // Run ZSNES Windows GUI callback functions to set initial values
       CheckPriority();

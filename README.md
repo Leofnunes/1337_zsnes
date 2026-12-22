@@ -1,8 +1,22 @@
-# ZSNES Legacy (ZSNES 1.51 Enhanced for DOS & Windows)
+# ZSNES Legacy v1.6.0 (Enhanced for DOS & Windows)
 
 An actively maintained fork of **ZSNES 1.51** focused on keeping **both MS-DOS (`zsnes.exe`) and Windows (`zsnesw.exe`)** as first-class targets while preserving the original x86 assembly optimizations.
 
 Modern SNES emulators have long dropped MS-DOS support, leaving retro PCs, Windows 9x systems, and pure DOS setups stuck with unpatched 2007 binaries. This project keeps native MS-DOS and Windows builds alive, compilable with modern toolchains, and adapted aiming both classic CRT hardware and modern widescreen/4K displays.
+
+---
+
+## What's New in v1.6.0
+
+- **Core & Game Compatibility Fixes (low/zero overhead, no game hacks):**
+  - **Super Mario RPG & SA-1:** Fixed SA-1↔SNES synchronization in `SA1Swap` (24-instruction burst matching real 3:1 clock ratio with immediate idle exit), resolving Toad tutorial, Item menu, and Equip menu softlocks, dialog/black-bar shaking, Booster Hill, and framerate issues (also verified clean on *Kirby Super Star: The Great Cave Offensive*).
+  - **Speedy Gonzales / Sonic 4 hack:** Added 16-byte HDMA open-bus ring buffer for `regINVALID`, resolving the Stage 6-1 switch freeze.
+  - **Kirby's Dream Land 3 (Pseudo Hi-Res):** Implemented `$2133` bit 3 50/50 main+sub blending in both scalar and MMX paths, fixing opaque water/mist layers.
+  - **A.S.P. - Air Strike Patrol:** Implemented rising-edge NMI trigger on `$4200.7` (`switchtonmiret`), fixed `reg4210r` to always clear `NMIEnab` on read, and added generic mid-scanline `INIDISP` (`$2100`) brightness rendering (`ApplyMidLineBrightness`) with H-IRQ dot tracking — fixing both the gameplay softlocks and the iconic missing aircraft shadow.
+  - **Killer Instinct:** Fixed `ngmsdraw` shortcut skipping subscreen rendering when `TMW`/`TSW`/color-math windows differ, restoring Combo's gym stage background.
+- **Chip Savestates & Rewind (`ZLX1` extension):** Added backwards-compatible serialization for **Seta**, **DSP-2**, **DSP-3**, **OBC-1**, **S-DD1**, and **S-RTC** (old v1.51 `.zst`/`.zs1` files remain 100% compatible).
+- **Video Filters & Display:** Combinable viewport-aligned scanlines with all filters (`NTSC`, `2xSaI`, `SEagle`, `S2x`, `HQ2x/3x/4x`), `CropOverscan` (8px top/bottom), OpenGL 1.1 CRT mask (`NONE` / `APERTURE` / `SHADOW`, zero shaders), and DOS VESA2 scaled modes `19..36` integer horizontal interpolation.
+- **GUI & Branding:** Updated About box to **ZSNES Legacy 1.6.0** and added plug-and-play joystick/gamepad GUI navigation (`JoyPad1Move = 1` by default, Win32 slot 0 fallback, safe around text input).
 
 ---
 
